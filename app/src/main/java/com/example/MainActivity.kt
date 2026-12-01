@@ -16,10 +16,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarDuration
@@ -37,8 +40,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.credentials.CredentialManager
@@ -131,6 +136,7 @@ fun BeeSurfRootApp(
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -161,6 +167,23 @@ fun BeeSurfRootApp(
     val connectedCastDevice by browserVm.connectedCastDevice.collectAsStateWithLifecycle()
     val dohLatencyMs by browserVm.dohLatencyMs.collectAsStateWithLifecycle()
     val snackbarEvent by browserVm.snackbarEvent.collectAsStateWithLifecycle()
+
+    var revealBottomBarInBrowser by remember { mutableStateOf(false) }
+
+    fun dismissFocusAndKeyboard() {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
+
+    // Auto-hide bottom bar upon entering Browser; clear any lingering keyboard/focus on transitions
+    LaunchedEffect(destination, activeOverlay, activeTabId) {
+        dismissFocusAndKeyboard()
+        if (destination == MainDestination.BROWSER && activeOverlay == ToolOverlay.NONE) {
+            revealBottomBarInBrowser = false
+        } else if (destination != MainDestination.BROWSER) {
+            revealBottomBarInBrowser = false
+        }
+    }
 
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     DisposableEffect(Unit) {
@@ -259,6 +282,7 @@ fun BeeSurfRootApp(
     val webViewCallbacks = remember(browserVm) { browserVm.webViewCallbacks() }
 
     BackHandler(enabled = activeOverlay != ToolOverlay.NONE || destination != MainDestination.HOME) {
+        dismissFocusAndKeyboard()
         when {
             activeOverlay != ToolOverlay.NONE -> browserVm.dismissOverlay()
             destination == MainDestination.BROWSER -> {
@@ -323,31 +347,55 @@ fun BeeSurfRootApp(
                 MainDestination.BROWSER -> {
                     val tabToShow = activeTab
                     if (tabToShow != null) {
-                        BrowserScreen(
-                            tab = tabToShow,
-                            webViewPool = browserVm.webViewPool,
-                            callbacks = webViewCallbacks,
-                            isCondensed = isTopBarCondensed,
-                            focusSearchSignal = focusSearchSignal,
-                            adBlockEnabled = prefs.adBlockEnabled,
-                            desktopModeEnabled = prefs.desktopModeEnabled,
-                            isBookmarked = isActivePageBookmarked,
-                            isSignedIn = currentUser != null,
-                            pendingDappHost = pendingDappHost,
-                            detectedCwsListing = detectedCwsListing,
-                            onProfileClick = { browserVm.openOverlay(ToolOverlay.PROFILE) },
-                            onNavigateUrl = { input -> browserVm.openUrl(input) },
-                            onToggleBookmark = {
-                                browserVm.toggleBookmarkForPage(tabToShow.title, tabToShow.url)
-                            },
-                            onReloadOrStop = { browserVm.reloadOrStopActiveTab() },
-                            onGoBack = { browserVm.goBackActiveTab() },
-                            onGoForward = { browserVm.goForwardActiveTab() },
-                            onExpandTopBar = { browserVm.triggerSearchFocus() },
-                            onApproveDapp = { browserVm.approvePendingDapp() },
-                            onRejectDapp = { browserVm.rejectPendingDapp() },
-                            onInstallCwsExtension = { listing -> browserVm.installFromChromeWebStore(listing) }
-                        )
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            BrowserScreen(
+                                tab = tabToShow,
+                                webViewPool = browserVm.webViewPool,
+                                callbacks = webViewCallbacks,
+                                isCondensed = isTopBarCondensed,
+                                focusSearchSignal = focusSearchSignal,
+                                adBlockEnabled = prefs.adBlockEnabled,
+                                desktopModeEnabled = prefs.desktopModeEnabled,
+                                isBookmarked = isActivePageBookmarked,
+                                isSignedIn = currentUser != null,
+                                pendingDappHost = pendingDappHost,
+                                detectedCwsListing = detectedCwsListing,
+                                onProfileClick = { browserVm.openOverlay(ToolOverlay.PROFILE) },
+                                onNavigateUrl = { input -> browserVm.openUrl(input) },
+                                onToggleBookmark = {
+                                    browserVm.toggleBookmarkForPage(tabToShow.title, tabToShow.url)
+                                },
+                                onReloadOrStop = { browserVm.reloadOrStopActiveTab() },
+                                onGoBack = { browserVm.goBackActiveTab() },
+                                onGoForward = { browserVm.goForwardActiveTab() },
+                                onExpandTopBar = { browserVm.triggerSearchFocus() },
+                                onApproveDapp = { browserVm.approvePendingDapp() },
+                                onRejectDapp = { browserVm.rejectPendingDapp() },
+                                onInstallCwsExtension = { listing -> browserVm.installFromChromeWebStore(listing) }
+                            )
+
+                            // Pull-down trigger strip near top edge to reveal floating bottom bar on demand
+                            var dragAccumY by remember { mutableStateOf(0f) }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(96.dp)
+                                    .pointerInput(destination, activeOverlay) {
+                                        detectVerticalDragGestures(
+                                            onDragStart = { dragAccumY = 0f },
+                                            onVerticalDrag = { _, dragAmount ->
+                                                dragAccumY += dragAmount
+                                                if (dragAccumY > 36f) {
+                                                    revealBottomBarInBrowser = true
+                                                } else if (dragAccumY < -36f) {
+                                                    revealBottomBarInBrowser = false
+                                                }
+                                            }
+                                        )
+                                    }
+                            )
+                        }
                     } else {
                         LaunchedEffect(Unit) {
                             browserVm.navigateTo(MainDestination.HOME)
@@ -389,7 +437,10 @@ fun BeeSurfRootApp(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { browserVm.dismissOverlay() }
+                        onClick = {
+                            dismissFocusAndKeyboard()
+                            browserVm.dismissOverlay()
+                        }
                     )
             )
         }
@@ -507,14 +558,17 @@ fun BeeSurfRootApp(
             )
         }
 
-        // Floating Liquid Glass Bottom Bar (zIndex 20f — always interactive above WebView)
-        val showBottomBar = activeOverlay in setOf(
-            ToolOverlay.NONE,
+        // Floating Liquid Glass Bottom Bar (auto-hidden on Browser entry; pull down top area to bring back)
+        val hasOpenBottomSheet = activeOverlay in setOf(
             ToolOverlay.QUICK_ACTIONS,
             ToolOverlay.BROWSER_MENU,
             ToolOverlay.APPS_TOOLS,
             ToolOverlay.EXTENSIONS_POPOVER
         )
+        val showBottomBar = hasOpenBottomSheet || when (destination) {
+            MainDestination.HOME, MainDestination.TABS -> activeOverlay == ToolOverlay.NONE
+            MainDestination.BROWSER -> revealBottomBarInBrowser
+        }
         AnimatedVisibility(
             visible = showBottomBar,
             enter = slideInVertically(liquidGlassSpring()) { it } + fadeIn(),
@@ -528,22 +582,21 @@ fun BeeSurfRootApp(
                 activeOverlay = activeOverlay,
                 openTabsCount = tabs.size,
                 onHomeClick = {
-                    focusManager.clearFocus()
+                    dismissFocusAndKeyboard()
                     browserVm.dismissOverlay()
                     browserVm.navigateTo(MainDestination.HOME)
                 },
                 onSearchClick = {
-                    focusManager.clearFocus()
                     browserVm.dismissOverlay()
                     browserVm.triggerSearchFocus()
                 },
                 onCenterActionClick = {
-                    focusManager.clearFocus()
+                    dismissFocusAndKeyboard()
                     if (activeOverlay == ToolOverlay.QUICK_ACTIONS) browserVm.dismissOverlay()
                     else browserVm.openOverlay(ToolOverlay.QUICK_ACTIONS)
                 },
                 onTabsClick = {
-                    focusManager.clearFocus()
+                    dismissFocusAndKeyboard()
                     browserVm.dismissOverlay()
                     if (destination == MainDestination.TABS && activeTab != null) {
                         browserVm.navigateTo(MainDestination.BROWSER)
@@ -552,7 +605,7 @@ fun BeeSurfRootApp(
                     }
                 },
                 onToolsClick = {
-                    focusManager.clearFocus()
+                    dismissFocusAndKeyboard()
                     if (activeOverlay == ToolOverlay.APPS_TOOLS) browserVm.dismissOverlay()
                     else browserVm.openOverlay(ToolOverlay.APPS_TOOLS)
                 }
