@@ -3,9 +3,6 @@ name: Build BeeSurf APK
 on:
   push:
     branches: [ "main" ]
-    paths-ignore:
-      - 'beesurf.zip'
-      - '.github/workflows/unzip.yml'
   workflow_dispatch:
 
 permissions:
@@ -25,13 +22,11 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Gradle 8.13
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
-
-      - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Run Gradle 9.3.1
+        run: |
+          curl -fsSL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o /tmp/gradle-9.3.1.zip
+          unzip -qo /tmp/gradle-9.3.1.zip -d /opt/gradle
+          /opt/gradle/gradle-9.3.1/bin/gradle assembleDebug --no-daemon --stacktrace
 
       - name: Rename APK
         run: |
