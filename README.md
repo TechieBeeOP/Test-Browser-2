@@ -1,6 +1,8 @@
-# 🐝 Bee Surf — Liquid Glass Web3 Browser
-
-A modern, high-speed Android browser built with **Kotlin** and **Jetpack Compose**, featuring a translucent **Liquid Glass UI**, native Web3 capabilities, and Chromium extension support.
+<div align="center">
+  <img src="logo.png" alt="Bee Surf Logo" width="150" />
+  <h1>Bee Surf — Liquid Glass Web3 Browser</h1>
+  <p>A modern, high-speed Android browser built with <b>Kotlin</b> and <b>Jetpack Compose</b>, featuring a translucent <b>Liquid Glass UI</b>, native Web3 capabilities, and Chromium extension support.</p>
+</div>
 
 ---
 
@@ -31,5 +33,4 @@ A modern, high-speed Android browser built with **Kotlin** and **Jetpack Compose
 
 ---
 
-*Developed by **TechieBeeOP***
-
+<p align="center">Developed by <b>TechieBeeOP</b></p>
