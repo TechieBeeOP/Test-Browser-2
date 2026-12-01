@@ -1,0 +1,42 @@
+name: Unzip beesurf.zip
+
+on:
+  push:
+    paths:
+      - 'beesurf.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Extract beesurf.zip
+        run: |
+          if [ -f "beesurf.zip" ]; then
+            mkdir -p temp_extract
+            unzip -o beesurf.zip -d temp_extract
+            # জিপের ভেতরে যদি একটি সিঙ্গেল ফোল্ডার থাকে তবে ভেতরের সব ফাইল রুটে নিয়ে আসা
+            if [ $(ls -1 temp_extract | wc -l) -eq 1 ] && [ -d "temp_extract/$(ls -1 temp_extract)" ]; then
+              SUBDIR=$(ls -1 temp_extract)
+              cp -rf "temp_extract/$SUBDIR/." .
+            else
+              cp -rf temp_extract/. .
+            fi
+            rm -rf temp_extract
+            rm -f beesurf.zip *.apk
+          fi
+
+      - name: Commit Extracted Files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff-index --quiet HEAD || git commit -m "Extract beesurf.zip contents"
+          git push
