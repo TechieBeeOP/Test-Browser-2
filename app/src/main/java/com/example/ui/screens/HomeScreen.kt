@@ -113,7 +113,6 @@ fun HomeScreen(
     val focusRequester = remember { FocusRequester() }
     val palette = LocalLiquidGlassPalette.current
 
-    // Live ticking clock for iOS 26 Clock & Calendar glass widget
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(prefs.showClockCalendarWeather) {
         if (prefs.showClockCalendarWeather) {
@@ -169,12 +168,10 @@ fun HomeScreen(
                 start = 18.dp,
                 end = 18.dp,
                 top = 14.dp,
-                // Generous open wallpaper breathing space above the floating capsule bar
                 bottom = 196.dp
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Top Header: Circular Frosted-Glass Profile Avatar (left) + Two-line Greeting + Settings Gear (right)
             item(key = "home_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -207,7 +204,6 @@ fun HomeScreen(
 
                     Spacer(Modifier.width(12.dp))
 
-                    // Clean two-line greeting ("Welcome,\nTechieBeeOP") so username never truncates
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -246,7 +242,6 @@ fun HomeScreen(
                 }
             }
 
-            // 2. Authentic Google Search Bar (4-Color 'G' Left, 4-Color Lens & 4-Color Mic Right)
             item(key = "home_search_bar") {
                 LiquidGlassSurface(
                     modifier = Modifier
@@ -261,7 +256,6 @@ fun HomeScreen(
                             .padding(start = 16.dp, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Left: Official 4-color Google 'G' logo
                         GoogleGIcon(modifier = Modifier.size(22.dp))
 
                         Spacer(Modifier.width(12.dp))
@@ -315,7 +309,6 @@ fun HomeScreen(
                             }
                         }
 
-                        // Right: Authentic 4-color Google Lens & 4-color Voice Mic side-by-side
                         IconButton(
                             onClick = { onOpenUrl("https://lens.google.com/") },
                             modifier = Modifier
@@ -348,7 +341,6 @@ fun HomeScreen(
                 }
             }
 
-            // 3. iOS 26 Liquid Glass Clock, Calendar & Compact Weather Widgets Row
             if (prefs.showClockCalendarWeather) {
                 item(key = "section_clock_calendar_weather") {
                     ClockCalendarWeatherRow(
@@ -359,7 +351,6 @@ fun HomeScreen(
                 }
             }
 
-            // 4. Compact Horizontal Speed Dial Pill Bar (+ quick Bookmarks pill)
             if (prefs.showSpeedDial) {
                 item(key = "section_speed_dial_pills") {
                     val speedDialItems = bookmarks.filter { it.isSpeedDial }.take(10)
@@ -377,6 +368,7 @@ fun HomeScreen(
                             LiquidGlassSurface(
                                 modifier = Modifier
                                     .height(44.dp)
+                                    .clip(RoundedCornerShape(22.dp))
                                     .testTag("home_bookmarks_pill")
                                     .clickable(onClick = onOpenBookmarks),
                                 shape = RoundedCornerShape(22.dp),
@@ -407,6 +399,7 @@ fun HomeScreen(
                             LiquidGlassSurface(
                                 modifier = Modifier
                                     .height(44.dp)
+                                    .clip(RoundedCornerShape(22.dp))
                                     .testTag("add_speed_dial_button")
                                     .clickable(onClick = onAddSpeedDialClick),
                                 shape = RoundedCornerShape(22.dp),
@@ -437,9 +430,6 @@ fun HomeScreen(
                 }
             }
 
-            // 5. Asymmetric 2-Column Frosted Glass Bento Grid:
-            //    Left: Tall 2-row Crypto & Market Glass Card (prefs.showMarket)
-            //    Right: Stacked Web3 Wallet (prefs.showMarket) + Privacy & Cloud Sync Status Card (prefs.showPrivacySyncCard)
             if (prefs.showMarket || prefs.showPrivacySyncCard) {
                 item(key = "section_asymmetric_bento") {
                     Row(
@@ -448,7 +438,6 @@ fun HomeScreen(
                             .height(IntrinsicSize.Max),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Left Tall 2-Row Liquid Glass Card: Crypto & Market Pulse
                         if (prefs.showMarket) {
                             LiquidGlassSurface(
                                 modifier = Modifier
@@ -492,7 +481,7 @@ fun HomeScreen(
                                         }
                                         Box(
                                             modifier = Modifier
-                                                .size(30.dp)
+                                                .size(36.dp)
                                                 .clip(CircleShape)
                                                 .clickable(onClick = onRefreshMarket),
                                             contentAlignment = Alignment.Center
@@ -559,7 +548,6 @@ fun HomeScreen(
                             }
                         }
 
-                        // Right Column: Stacked Web3 Wallet + Privacy & Cloud Sync Status Cards
                         Column(
                             modifier = Modifier
                                 .weight(if (prefs.showMarket) 0.94f else 1f)
@@ -571,6 +559,7 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .weight(1f)
+                                        .clip(RoundedCornerShape(26.dp))
                                         .testTag("bento_wallet_card")
                                         .clickable(onClick = onOpenWallet),
                                     shape = RoundedCornerShape(26.dp),
@@ -630,12 +619,12 @@ fun HomeScreen(
                                 }
                             }
 
-                            // Privacy & Cloud Sync Status Card
                             if (prefs.showPrivacySyncCard) {
                                 LiquidGlassSurface(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .then(if (prefs.showMarket) Modifier.weight(1f) else Modifier)
+                                        .then(if (prefs.showMarket) Modifier.weight(1f) else Modifier.fillMaxHeight())
+                                        .clip(RoundedCornerShape(26.dp))
                                         .testTag("widget_privacy_sync_card")
                                         .clickable(onClick = onOpenWallpaperStudio),
                                     shape = RoundedCornerShape(26.dp),
@@ -661,7 +650,7 @@ fun HomeScreen(
                                             )
                                             Box(
                                                 modifier = Modifier
-                                                    .size(30.dp)
+                                                    .size(36.dp)
                                                     .clip(CircleShape)
                                                     .clickable(onClick = onCycleWallpaper),
                                                 contentAlignment = Alignment.Center
@@ -707,7 +696,6 @@ fun HomeScreen(
                 }
             }
 
-            // 6. Compact Recent History Strip (when enabled & populated)
             if (prefs.showHistory && history.isNotEmpty()) {
                 item(key = "section_history") {
                     LiquidGlassSurface(
@@ -787,7 +775,6 @@ fun HomeScreen(
                 }
             }
 
-            // 7. Compact "Edit Home" Frosted Pill — stays accessible even in Minimal Edge-to-Edge Wallpaper Mode
             item(key = "home_edit_layout_footer") {
                 Box(
                     modifier = Modifier
@@ -798,6 +785,7 @@ fun HomeScreen(
                     LiquidGlassSurface(
                         modifier = Modifier
                             .height(40.dp)
+                            .clip(RoundedCornerShape(20.dp))
                             .testTag("home_edit_layout_button")
                             .clickable(onClick = onOpenEditHomeLayout),
                         shape = RoundedCornerShape(20.dp),
@@ -869,7 +857,6 @@ private fun ClockCalendarWeatherRow(
             .height(IntrinsicSize.Max),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Left Card: Live iOS 26 Clock & Calendar Glass Widget
         LiquidGlassSurface(
             modifier = Modifier
                 .weight(1.06f)
@@ -945,11 +932,11 @@ private fun ClockCalendarWeatherRow(
             }
         }
 
-        // Right Card: Compact Manual-City Weather Glass Widget
         LiquidGlassSurface(
             modifier = Modifier
                 .weight(0.94f)
                 .fillMaxHeight()
+                .clip(RoundedCornerShape(26.dp))
                 .testTag("home_weather_widget")
                 .clickable(onClick = onWeatherClick),
             shape = RoundedCornerShape(26.dp),
@@ -1029,6 +1016,7 @@ private fun SpeedDialPillChip(
     LiquidGlassSurface(
         modifier = Modifier
             .height(44.dp)
+            .clip(RoundedCornerShape(22.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(22.dp),
         elevation = 8.dp
