@@ -175,7 +175,6 @@ fun BeeSurfRootApp(
         keyboardController?.hide()
     }
 
-    // Auto-hide bottom bar upon entering Browser; clear any lingering keyboard/focus on transitions
     LaunchedEffect(destination, activeOverlay, activeTabId) {
         dismissFocusAndKeyboard()
         if (destination == MainDestination.BROWSER && activeOverlay == ToolOverlay.NONE) {
@@ -374,7 +373,6 @@ fun BeeSurfRootApp(
                                 onInstallCwsExtension = { listing -> browserVm.installFromChromeWebStore(listing) }
                             )
 
-                            // Pull-down trigger strip near top edge to reveal floating bottom bar on demand
                             var dragAccumY by remember { mutableStateOf(0f) }
                             Box(
                                 modifier = Modifier
@@ -419,7 +417,6 @@ fun BeeSurfRootApp(
             }
         }
 
-        // Scrim behind bottom-anchored sheets (always above WebView via zIndex)
         AnimatedVisibility(
             visible = activeOverlay == ToolOverlay.QUICK_ACTIONS ||
                 activeOverlay == ToolOverlay.BROWSER_MENU ||
@@ -445,7 +442,6 @@ fun BeeSurfRootApp(
             )
         }
 
-        // 2x3 Quick-Actions Popover from Center Orb (zIndex 25f)
         AnimatedVisibility(
             visible = activeOverlay == ToolOverlay.QUICK_ACTIONS,
             enter = slideInVertically(liquidGlassSpring()) { it / 2 } + fadeIn(liquidGlassSpring()),
@@ -467,7 +463,6 @@ fun BeeSurfRootApp(
             )
         }
 
-        // Floating Liquid Glass Extensions Popover (zIndex 25f)
         AnimatedVisibility(
             visible = activeOverlay == ToolOverlay.EXTENSIONS_POPOVER,
             enter = slideInVertically(liquidGlassSpring()) { it / 2 } + fadeIn(liquidGlassSpring()),
@@ -501,7 +496,6 @@ fun BeeSurfRootApp(
             )
         }
 
-        // Browser Menu & Apps/Tools Sheet (zIndex 25f)
         AnimatedVisibility(
             visible = activeOverlay == ToolOverlay.BROWSER_MENU || activeOverlay == ToolOverlay.APPS_TOOLS,
             enter = slideInVertically(liquidGlassSpring()) { it / 2 } + fadeIn(liquidGlassSpring()),
@@ -558,7 +552,6 @@ fun BeeSurfRootApp(
             )
         }
 
-        // Floating Liquid Glass Bottom Bar (auto-hidden on Browser entry; pull down top area to bring back)
         val hasOpenBottomSheet = activeOverlay in setOf(
             ToolOverlay.QUICK_ACTIONS,
             ToolOverlay.BROWSER_MENU,
@@ -612,7 +605,6 @@ fun BeeSurfRootApp(
             )
         }
 
-        // Full-Screen Modular Power Tool Overlays (zIndex 30f)
         Box(modifier = Modifier.fillMaxSize().zIndex(30f)) {
             when (activeOverlay) {
                 ToolOverlay.BOOKMARKS -> BookmarksScreen(
@@ -779,7 +771,6 @@ fun BeeSurfRootApp(
             }
         }
 
-        // Floating Snackbar Host positioned cleanly above the bottom bar
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
