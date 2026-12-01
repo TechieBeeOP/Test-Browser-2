@@ -38,7 +38,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -88,7 +90,6 @@ class MainActivity : ComponentActivity() {
             val systemDark = isSystemInDarkTheme()
             val resolvedDark = prefs.resolveDarkTheme(systemDark)
 
-            // Dynamically keep transparent edge-to-edge status & navigation bar icons crisp in Adaptive/Day/Night modes
             LaunchedEffect(resolvedDark) {
                 if (resolvedDark) {
                     enableEdgeToEdge(
@@ -129,6 +130,7 @@ fun BeeSurfRootApp(
     resolvedDarkMode: Boolean
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -160,7 +162,6 @@ fun BeeSurfRootApp(
     val dohLatencyMs by browserVm.dohLatencyMs.collectAsStateWithLifecycle()
     val snackbarEvent by browserVm.snackbarEvent.collectAsStateWithLifecycle()
 
-    // Track Firebase Auth state cleanly without blocking offline local-first browsing
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -170,19 +171,17 @@ fun BeeSurfRootApp(
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
-    // Silent auto-sign-in attempt on startup using GetGoogleIdOption (one option per request)
     LaunchedEffect(Unit) {
         val cm = CredentialManager.create(context)
         attemptAutoSignIn(
             context = context,
             credentialManager = cm,
             onAuthSuccess = { currentUser = Firebase.auth.currentUser },
-            onUnauthenticated = { /* Stay in local-first mode seamlessly */ },
+            onUnauthenticated = { },
             scope = scope
         )
     }
 
-    // Auth-gated CloudSyncViewModel mounted ONLY when signed in, keyed by uid
     var cloudSyncVmRef by remember { mutableStateOf<CloudSyncViewModel?>(null) }
     var cloudSyncState by remember { mutableStateOf<CloudSyncUiState>(CloudSyncUiState.Idle) }
 
@@ -259,7 +258,6 @@ fun BeeSurfRootApp(
     }
     val webViewCallbacks = remember(browserVm) { browserVm.webViewCallbacks() }
 
-    // Predictive & Clean BackHandler across overlays, WebView history, and sub-screens
     BackHandler(enabled = activeOverlay != ToolOverlay.NONE || destination != MainDestination.HOME) {
         when {
             activeOverlay != ToolOverlay.NONE -> browserVm.dismissOverlay()
@@ -276,16 +274,22 @@ fun BeeSurfRootApp(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Dual-Mode Home & Tabs Scenic / Ambient Mesh Backdrop (responds live to glassBlurDp)
-        HomeBackdrop(prefs = prefs, modifier = Modifier.fillMaxSize())
+        HomeBackdrop(
+            prefs = prefs,
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(0f)
+        )
 
-        // Core Screen Layer (Home / Browser / Vertical Stack Tab Manager)
         val walletTotalUsd = remember(walletAssets) {
             walletAssets.sumOf { it.balance * it.usdPrice }
         }
         Crossfade(
             targetState = destination,
-            label = "main_destination_crossfade"
+            label = "main_destination_crossfade",
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(1f)
         ) { currentDest ->
             when (currentDest) {
                 MainDestination.HOME -> {
@@ -367,14 +371,17 @@ fun BeeSurfRootApp(
             }
         }
 
-        // Scrim behind bottom-anchored Quick Actions / Browser Menu / Extensions Popover sheets
+        // Scrim behind bottom-anchored sheets (always above WebView via zIndex)
         AnimatedVisibility(
             visible = activeOverlay == ToolOverlay.QUICK_ACTIONS ||
                 activeOverlay == ToolOverlay.BROWSER_MENU ||
                 activeOverlay == ToolOverlay.APPS_TOOLS ||
                 activeOverlay == ToolOverlay.EXTENSIONS_POPOVER,
             enter = fadeIn(liquidGlassSpring()),
-            exit = fadeOut(liquidGlassSpring())
+            exit = fadeOut(liquidGlassSpring()),
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(10f)
         ) {
             Box(
                 modifier = Modifier
@@ -387,12 +394,14 @@ fun BeeSurfRootApp(
             )
         }
 
-        // Clean 2x3 Quick-Actions Popover from Center Orb
+        // 2x3 Quick-Actions Popover from Center Orb (zIndex 25f)
         AnimatedVisibility(
             visible = activeOverlay == ToolOverlay.QUICK_ACTIONS,
             enter = slideInVertically(liquidGlassSpring()) { it / 2 } + fadeIn(liquidGlassSpring()),
             exit = slideOutVertically(liquidGlassSpring()) { it / 2 } + fadeOut(liquidGlassSpring()),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .zIndex(25f)
         ) {
             QuickActionSheetCard(
                 detectedMediaCount = activeStreams.size,
@@ -407,12 +416,14 @@ fun BeeSurfRootApp(
             )
         }
 
-        // Dynamic Interactive Floating Liquid Glass Extensions Popover
+        // Floating Liquid Glass Extensions Popover (zIndex 25f)
         AnimatedVisibility(
             visible = activeOverlay == ToolOverlay.EXTENSIONS_POPOVER,
             enter = slideInVertically(liquidGlassSpring()) { it / 2 } + fadeIn(liquidGlassSpring()),
             exit = slideOutVertically(liquidGlassSpring()) { it / 2 } + fadeOut(liquidGlassSpring()),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .zIndex(25f)
         ) {
             ExtensionsPopoverCard(
                 extensions = extensions,
@@ -439,12 +450,14 @@ fun BeeSurfRootApp(
             )
         }
 
-        // Browser Menu & Apps/Tools Sheet
+        // Browser Menu & Apps/Tools Sheet (zIndex 25f)
         AnimatedVisibility(
             visible = activeOverlay == ToolOverlay.BROWSER_MENU || activeOverlay == ToolOverlay.APPS_TOOLS,
             enter = slideInVertically(liquidGlassSpring()) { it / 2 } + fadeIn(liquidGlassSpring()),
             exit = slideOutVertically(liquidGlassSpring()) { it / 2 } + fadeOut(liquidGlassSpring()),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .zIndex(25f)
         ) {
             BrowserMenuSheetCard(
                 title = if (activeOverlay == ToolOverlay.APPS_TOOLS) "Apps & Power Tools" else "Browser Menu",
@@ -494,7 +507,7 @@ fun BeeSurfRootApp(
             )
         }
 
-        // Floating iOS 26 Liquid Glass Bottom Bar (visible on Home, Browser, Tabs & floating popovers)
+        // Floating Liquid Glass Bottom Bar (zIndex 20f — always interactive above WebView)
         val showBottomBar = activeOverlay in setOf(
             ToolOverlay.NONE,
             ToolOverlay.QUICK_ACTIONS,
@@ -506,19 +519,32 @@ fun BeeSurfRootApp(
             visible = showBottomBar,
             enter = slideInVertically(liquidGlassSpring()) { it } + fadeIn(),
             exit = slideOutVertically(liquidGlassSpring()) { it } + fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .zIndex(20f)
         ) {
             FloatingLiquidGlassBottomBar(
                 destination = destination,
                 activeOverlay = activeOverlay,
                 openTabsCount = tabs.size,
-                onHomeClick = { browserVm.navigateTo(MainDestination.HOME) },
-                onSearchClick = { browserVm.triggerSearchFocus() },
+                onHomeClick = {
+                    focusManager.clearFocus()
+                    browserVm.dismissOverlay()
+                    browserVm.navigateTo(MainDestination.HOME)
+                },
+                onSearchClick = {
+                    focusManager.clearFocus()
+                    browserVm.dismissOverlay()
+                    browserVm.triggerSearchFocus()
+                },
                 onCenterActionClick = {
+                    focusManager.clearFocus()
                     if (activeOverlay == ToolOverlay.QUICK_ACTIONS) browserVm.dismissOverlay()
                     else browserVm.openOverlay(ToolOverlay.QUICK_ACTIONS)
                 },
                 onTabsClick = {
+                    focusManager.clearFocus()
+                    browserVm.dismissOverlay()
                     if (destination == MainDestination.TABS && activeTab != null) {
                         browserVm.navigateTo(MainDestination.BROWSER)
                     } else {
@@ -526,175 +552,178 @@ fun BeeSurfRootApp(
                     }
                 },
                 onToolsClick = {
+                    focusManager.clearFocus()
                     if (activeOverlay == ToolOverlay.APPS_TOOLS) browserVm.dismissOverlay()
                     else browserVm.openOverlay(ToolOverlay.APPS_TOOLS)
                 }
             )
         }
 
-        // Full-Screen Modular Power Tool Overlays
-        when (activeOverlay) {
-            ToolOverlay.BOOKMARKS -> BookmarksScreen(
-                bookmarks = bookmarks,
-                onOpenUrl = { url -> browserVm.openUrl(url) },
-                onAddBookmark = { title, url, folder, isSpeedDial, accent ->
-                    browserVm.addBookmark(
-                        title = title,
-                        url = url,
-                        accentHex = accent,
-                        isSpeedDial = isSpeedDial,
-                        folder = folder
-                    )
-                },
-                onUpdateBookmark = { browserVm.updateBookmark(it) },
-                onDeleteBookmark = { browserVm.removeBookmark(it) },
-                onDismiss = { browserVm.dismissOverlay() }
-            )
+        // Full-Screen Modular Power Tool Overlays (zIndex 30f)
+        Box(modifier = Modifier.fillMaxSize().zIndex(30f)) {
+            when (activeOverlay) {
+                ToolOverlay.BOOKMARKS -> BookmarksScreen(
+                    bookmarks = bookmarks,
+                    onOpenUrl = { url -> browserVm.openUrl(url) },
+                    onAddBookmark = { title, url, folder, isSpeedDial, accent ->
+                        browserVm.addBookmark(
+                            title = title,
+                            url = url,
+                            accentHex = accent,
+                            isSpeedDial = isSpeedDial,
+                            folder = folder
+                        )
+                    },
+                    onUpdateBookmark = { browserVm.updateBookmark(it) },
+                    onDeleteBookmark = { browserVm.removeBookmark(it) },
+                    onDismiss = { browserVm.dismissOverlay() }
+                )
 
-            ToolOverlay.EDIT_HOME_LAYOUT -> EditHomeLayoutSheet(
-                prefs = prefs,
-                onToggleClockCalendarWeather = { browserVm.setHomeModuleVisibility(showClockCalendarWeather = it) },
-                onToggleSpeedDial = { browserVm.setHomeModuleVisibility(showSpeedDial = it) },
-                onToggleMarket = { browserVm.setHomeModuleVisibility(showMarket = it) },
-                onTogglePrivacySync = { browserVm.setHomeModuleVisibility(showPrivacySyncCard = it) },
-                onToggleHistory = { browserVm.setHomeModuleVisibility(showHistory = it) },
-                onSelectWeatherCity = { browserVm.setWeatherCity(it) },
-                onOpenWallpaperStudio = { browserVm.openOverlay(ToolOverlay.WALLPAPER_STUDIO) },
-                onDismiss = { browserVm.dismissOverlay() }
-            )
+                ToolOverlay.EDIT_HOME_LAYOUT -> EditHomeLayoutSheet(
+                    prefs = prefs,
+                    onToggleClockCalendarWeather = { browserVm.setHomeModuleVisibility(showClockCalendarWeather = it) },
+                    onToggleSpeedDial = { browserVm.setHomeModuleVisibility(showSpeedDial = it) },
+                    onToggleMarket = { browserVm.setHomeModuleVisibility(showMarket = it) },
+                    onTogglePrivacySync = { browserVm.setHomeModuleVisibility(showPrivacySyncCard = it) },
+                    onToggleHistory = { browserVm.setHomeModuleVisibility(showHistory = it) },
+                    onSelectWeatherCity = { browserVm.setWeatherCity(it) },
+                    onOpenWallpaperStudio = { browserVm.openOverlay(ToolOverlay.WALLPAPER_STUDIO) },
+                    onDismiss = { browserVm.dismissOverlay() }
+                )
 
-            ToolOverlay.EXTENSIONS -> ExtensionsScreen(
-                extensions = extensions,
-                blockedTrackerCount = prefs.blockedTrackerCount,
-                onToggleInstall = { browserVm.toggleExtensionInstalled(it) },
-                onToggleEnabled = { browserVm.toggleExtensionEnabled(it) },
-                onTogglePin = { browserVm.toggleExtensionPinned(it) },
-                onSaveScript = { ext, script -> browserVm.updateExtensionScript(ext, script) },
-                onOpenChromeWebStore = { browserVm.openChromeWebStoreInDesktopMode() },
-                onImportExtensionUri = { uri -> browserVm.importExtensionFromDocumentUri(uri) },
-                onAddManualExtension = { name, author, desc, cat, script, html ->
-                    browserVm.addManualExtension(
-                        name = name,
-                        author = author,
-                        description = desc,
-                        category = cat,
-                        customScript = script,
-                        popupHtml = html
-                    )
-                },
-                onDismiss = { browserVm.dismissOverlay() }
-            )
+                ToolOverlay.EXTENSIONS -> ExtensionsScreen(
+                    extensions = extensions,
+                    blockedTrackerCount = prefs.blockedTrackerCount,
+                    onToggleInstall = { browserVm.toggleExtensionInstalled(it) },
+                    onToggleEnabled = { browserVm.toggleExtensionEnabled(it) },
+                    onTogglePin = { browserVm.toggleExtensionPinned(it) },
+                    onSaveScript = { ext, script -> browserVm.updateExtensionScript(ext, script) },
+                    onOpenChromeWebStore = { browserVm.openChromeWebStoreInDesktopMode() },
+                    onImportExtensionUri = { uri -> browserVm.importExtensionFromDocumentUri(uri) },
+                    onAddManualExtension = { name, author, desc, cat, script, html ->
+                        browserVm.addManualExtension(
+                            name = name,
+                            author = author,
+                            description = desc,
+                            category = cat,
+                            customScript = script,
+                            popupHtml = html
+                        )
+                    },
+                    onDismiss = { browserVm.dismissOverlay() }
+                )
 
-            ToolOverlay.WALLET -> Web3WalletScreen(
-                walletAddress = browserVm.walletAddress,
-                assets = walletAssets,
-                transactions = walletTxs,
-                connectedDapps = connectedDapps,
-                onSendToken = { sym, to, amt -> browserVm.sendToken(sym, to, amt) },
-                onSwapTokens = { from, to, amt -> browserVm.swapTokens(from, to, amt) },
-                onToggleDapp = { host -> browserVm.toggleDappConnection(host) },
-                onCopyMessage = { msg -> browserVm.showMessage(msg) },
-                onDismiss = { browserVm.dismissOverlay() }
-            )
+                ToolOverlay.WALLET -> Web3WalletScreen(
+                    walletAddress = browserVm.walletAddress,
+                    assets = walletAssets,
+                    transactions = walletTxs,
+                    connectedDapps = connectedDapps,
+                    onSendToken = { sym, to, amt -> browserVm.sendToken(sym, to, amt) },
+                    onSwapTokens = { from, to, amt -> browserVm.swapTokens(from, to, amt) },
+                    onToggleDapp = { host -> browserVm.toggleDappConnection(host) },
+                    onCopyMessage = { msg -> browserVm.showMessage(msg) },
+                    onDismiss = { browserVm.dismissOverlay() }
+                )
 
-            ToolOverlay.DOWNLOADS -> DownloadsScreen(
-                downloads = downloads,
-                onEnqueueUrl = { browserVm.enqueueManualDownload(it) },
-                onPause = { browserVm.downloadEngine.pause(it) },
-                onResume = { browserVm.downloadEngine.resume(it) },
-                onDelete = { browserVm.downloadEngine.delete(it) },
-                onDismiss = { browserVm.dismissOverlay() }
-            )
+                ToolOverlay.DOWNLOADS -> DownloadsScreen(
+                    downloads = downloads,
+                    onEnqueueUrl = { browserVm.enqueueManualDownload(it) },
+                    onPause = { browserVm.downloadEngine.pause(it) },
+                    onResume = { browserVm.downloadEngine.resume(it) },
+                    onDelete = { browserVm.downloadEngine.delete(it) },
+                    onDismiss = { browserVm.dismissOverlay() }
+                )
 
-            ToolOverlay.VIDEO_GRABBER -> VideoGrabberSheet(
-                pageTitle = activeTab?.title ?: "Bee Surf",
-                streams = activeStreams,
-                onDownloadStream = { browserVm.downloadMediaStream(it) },
-                onCastStream = { s -> browserVm.castCurrentOrStreamUrl(s.url, s.title) },
-                onRescan = { browserVm.openOverlay(ToolOverlay.VIDEO_GRABBER) },
-                onOpenCastPicker = { browserVm.openOverlay(ToolOverlay.CAST_PICKER) },
-                onDismiss = { browserVm.dismissOverlay() }
-            )
+                ToolOverlay.VIDEO_GRABBER -> VideoGrabberSheet(
+                    pageTitle = activeTab?.title ?: "Bee Surf",
+                    streams = activeStreams,
+                    onDownloadStream = { browserVm.downloadMediaStream(it) },
+                    onCastStream = { s -> browserVm.castCurrentOrStreamUrl(s.url, s.title) },
+                    onRescan = { browserVm.openOverlay(ToolOverlay.VIDEO_GRABBER) },
+                    onOpenCastPicker = { browserVm.openOverlay(ToolOverlay.CAST_PICKER) },
+                    onDismiss = { browserVm.dismissOverlay() }
+                )
 
-            ToolOverlay.CAST_PICKER -> CastDevicePickerDialog(
-                devices = castDevices,
-                isScanning = isCastScanning,
-                connectedDevice = connectedCastDevice,
-                onSelectDevice = { dev ->
-                    browserVm.castManager.selectDevice(dev)
-                    browserVm.showMessage("Casting ready on ${dev.name}")
-                },
-                onDisconnect = {
-                    browserVm.castManager.disconnect()
-                    browserVm.showMessage("Disconnected cast device")
-                },
-                onRescan = { browserVm.castManager.startDiscovery() },
-                onSystemCastShare = {
-                    browserVm.castCurrentOrStreamUrl(
-                        activeStreams.firstOrNull()?.url ?: activeTab?.url,
-                        activeTab?.title ?: "Bee Surf Media"
-                    )
-                },
-                onDismiss = { browserVm.dismissOverlay() }
-            )
+                ToolOverlay.CAST_PICKER -> CastDevicePickerDialog(
+                    devices = castDevices,
+                    isScanning = isCastScanning,
+                    connectedDevice = connectedCastDevice,
+                    onSelectDevice = { dev ->
+                        browserVm.castManager.selectDevice(dev)
+                        browserVm.showMessage("Casting ready on ${dev.name}")
+                    },
+                    onDisconnect = {
+                        browserVm.castManager.disconnect()
+                        browserVm.showMessage("Disconnected cast device")
+                    },
+                    onRescan = { browserVm.castManager.startDiscovery() },
+                    onSystemCastShare = {
+                        browserVm.castCurrentOrStreamUrl(
+                            activeStreams.firstOrNull()?.url ?: activeTab?.url,
+                            activeTab?.title ?: "Bee Surf Media"
+                        )
+                    },
+                    onDismiss = { browserVm.dismissOverlay() }
+                )
 
-            ToolOverlay.SETTINGS -> SettingsScreen(
-                prefs = prefs,
-                isSignedIn = currentUser != null,
-                userEmailOrStatus = currentUser?.email ?: "Local-first • Tap to sync",
-                walletAddress = browserVm.walletAddress,
-                activeExtensionsCount = activeExtensionsCount,
-                downloadsCount = downloads.size,
-                dohLatencyMs = dohLatencyMs,
-                onSelectThemeMode = { browserVm.setThemeMode(it) },
-                onGlassTranslucencyChange = { browserVm.setGlassTranslucency(it) },
-                onGlassBlurDpChange = { browserVm.setGlassBlurDp(it) },
-                onToggleAdBlock = { browserVm.setAdBlockEnabled(it) },
-                onResetBlockedCount = { browserVm.resetBlockedCounter() },
-                onToggleDoh = { browserVm.setDohEnabled(it) },
-                onSelectDohProvider = { browserVm.setDohProvider(it) },
-                onTestDoh = { browserVm.testDohConnection() },
-                onToggleDesktopMode = { browserVm.setDesktopModeEnabled(it) },
-                onSelectWalletNetwork = { browserVm.setWalletActiveNetwork(it) },
-                onUpdateWatchlist = { browserVm.setWalletWatchlist(it) },
-                onSelectDownloadPreset = { browserVm.setDownloadPresetFolder(it) },
-                onPickDownloadTreeUri = { browserVm.setDownloadTreeUri(it) },
-                onOpenWallpaperStudio = { browserVm.openOverlay(ToolOverlay.WALLPAPER_STUDIO) },
-                onOpenEditHomeLayout = { browserVm.openOverlay(ToolOverlay.EDIT_HOME_LAYOUT) },
-                onOpenProfileSync = { browserVm.openOverlay(ToolOverlay.PROFILE) },
-                onOpenFullWallet = { browserVm.openOverlay(ToolOverlay.WALLET) },
-                onOpenExtensionsManager = { browserVm.openOverlay(ToolOverlay.EXTENSIONS) },
-                onOpenDownloadsManager = { browserVm.openOverlay(ToolOverlay.DOWNLOADS) },
-                onOpenVideoGrabber = { browserVm.openOverlay(ToolOverlay.VIDEO_GRABBER) },
-                onDismiss = { browserVm.dismissOverlay() }
-            )
+                ToolOverlay.SETTINGS -> SettingsScreen(
+                    prefs = prefs,
+                    isSignedIn = currentUser != null,
+                    userEmailOrStatus = currentUser?.email ?: "Local-first • Tap to sync",
+                    walletAddress = browserVm.walletAddress,
+                    activeExtensionsCount = activeExtensionsCount,
+                    downloadsCount = downloads.size,
+                    dohLatencyMs = dohLatencyMs,
+                    onSelectThemeMode = { browserVm.setThemeMode(it) },
+                    onGlassTranslucencyChange = { browserVm.setGlassTranslucency(it) },
+                    onGlassBlurDpChange = { browserVm.setGlassBlurDp(it) },
+                    onToggleAdBlock = { browserVm.setAdBlockEnabled(it) },
+                    onResetBlockedCount = { browserVm.resetBlockedCounter() },
+                    onToggleDoh = { browserVm.setDohEnabled(it) },
+                    onSelectDohProvider = { browserVm.setDohProvider(it) },
+                    onTestDoh = { browserVm.testDohConnection() },
+                    onToggleDesktopMode = { browserVm.setDesktopModeEnabled(it) },
+                    onSelectWalletNetwork = { browserVm.setWalletActiveNetwork(it) },
+                    onUpdateWatchlist = { browserVm.setWalletWatchlist(it) },
+                    onSelectDownloadPreset = { browserVm.setDownloadPresetFolder(it) },
+                    onPickDownloadTreeUri = { browserVm.setDownloadTreeUri(it) },
+                    onOpenWallpaperStudio = { browserVm.openOverlay(ToolOverlay.WALLPAPER_STUDIO) },
+                    onOpenEditHomeLayout = { browserVm.openOverlay(ToolOverlay.EDIT_HOME_LAYOUT) },
+                    onOpenProfileSync = { browserVm.openOverlay(ToolOverlay.PROFILE) },
+                    onOpenFullWallet = { browserVm.openOverlay(ToolOverlay.WALLET) },
+                    onOpenExtensionsManager = { browserVm.openOverlay(ToolOverlay.EXTENSIONS) },
+                    onOpenDownloadsManager = { browserVm.openOverlay(ToolOverlay.DOWNLOADS) },
+                    onOpenVideoGrabber = { browserVm.openOverlay(ToolOverlay.VIDEO_GRABBER) },
+                    onDismiss = { browserVm.dismissOverlay() }
+                )
 
-            ToolOverlay.WALLPAPER_STUDIO -> WallpaperStudioScreen(
-                prefs = prefs,
-                bingWallpapers = bingWallpapers,
-                onSelectMode = { browserVm.setWallpaperMode(it) },
-                onSelectRotationHours = { browserVm.setRotationIntervalHours(it) },
-                onOverlayIntensityChange = { browserVm.setGlassOverlayIntensity(it) },
-                onPickCustomImageUri = { browserVm.importCustomGalleryWallpaper(it) },
-                onCycleBingWallpaper = { browserVm.cycleNextScenicWallpaper() },
-                onDismiss = { browserVm.dismissOverlay() }
-            )
+                ToolOverlay.WALLPAPER_STUDIO -> WallpaperStudioScreen(
+                    prefs = prefs,
+                    bingWallpapers = bingWallpapers,
+                    onSelectMode = { browserVm.setWallpaperMode(it) },
+                    onSelectRotationHours = { browserVm.setRotationIntervalHours(it) },
+                    onOverlayIntensityChange = { browserVm.setGlassOverlayIntensity(it) },
+                    onPickCustomImageUri = { browserVm.importCustomGalleryWallpaper(it) },
+                    onCycleBingWallpaper = { browserVm.cycleNextScenicWallpaper() },
+                    onDismiss = { browserVm.dismissOverlay() }
+                )
 
-            ToolOverlay.PROFILE -> ProfileSyncScreen(
-                currentUser = currentUser,
-                syncState = cloudSyncState,
-                onAuthChanged = { currentUser = Firebase.auth.currentUser },
-                onPushSyncNow = { cloudSyncVmRef?.pushAllLocalDataToCloud() },
-                onRestoreFromCloud = { cloudSyncVmRef?.restoreFromCloudToLocal() },
-                onDismiss = { browserVm.dismissOverlay() }
-            )
+                ToolOverlay.PROFILE -> ProfileSyncScreen(
+                    currentUser = currentUser,
+                    syncState = cloudSyncState,
+                    onAuthChanged = { currentUser = Firebase.auth.currentUser },
+                    onPushSyncNow = { cloudSyncVmRef?.pushAllLocalDataToCloud() },
+                    onRestoreFromCloud = { cloudSyncVmRef?.restoreFromCloudToLocal() },
+                    onDismiss = { browserVm.dismissOverlay() }
+                )
 
-            ToolOverlay.ADD_SPEED_DIAL -> AddSpeedDialDialog(
-                onAdd = { title, url -> browserVm.addBookmark(title, url) },
-                onDismiss = { browserVm.dismissOverlay() }
-            )
+                ToolOverlay.ADD_SPEED_DIAL -> AddSpeedDialDialog(
+                    onAdd = { title, url -> browserVm.addBookmark(title, url) },
+                    onDismiss = { browserVm.dismissOverlay() }
+                )
 
-            else -> Unit
+                else -> Unit
+            }
         }
 
         // Floating Snackbar Host positioned cleanly above the bottom bar
@@ -702,6 +731,7 @@ fun BeeSurfRootApp(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .zIndex(35f)
                 .navigationBarsPadding()
                 .padding(bottom = 86.dp, start = 16.dp, end = 16.dp)
         )
