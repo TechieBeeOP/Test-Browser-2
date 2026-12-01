@@ -150,8 +150,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _focusSearchBarSignal = MutableStateFlow(0)
     val focusSearchBarSignal: StateFlow<Int> = _focusSearchBarSignal.asStateFlow()
 
-    private val _detectedStreams = MutableStateFlow<Map<String, List<DetectedMediaStream>>>(emptyMap())
-    val detectedStreams: StateFlow<Map<String, List<DetectedMediaStream>>> = _detectedStreams.asStateFlow()
+    private val _detectedStreams = MutableStateFlow>>(emptyMap())
+    val detectedStreams: StateFlow>> = _detectedStreams.asStateFlow()
 
     private val _connectedDapps = MutableStateFlow<Set<String>>(setOf("app.uniswap.org"))
     val connectedDapps: StateFlow<Set<String>> = _connectedDapps.asStateFlow()
@@ -536,8 +536,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // --- Bookmarks & Speed Dial ---
-
     private fun canonicalUrl(raw: String): String =
         raw.trim().lowercase().removeSuffix("/")
 
@@ -546,10 +544,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         return bookmarks.value.firstOrNull { canonicalUrl(it.url) == key }
     }
 
-    /**
-     * One-tap bookmark toggle for Top Address Bar Star (☆ / ★) and Browser Menu Save pill.
-     * Adding emits a subtle toast with an optional "Pin to Home Speed Dial" action.
-     */
     fun toggleBookmarkForPage(title: String, url: String, folder: String = "Favorites") {
         val existing = findBookmarkForUrl(url)
         viewModelScope.launch {
@@ -649,8 +643,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             showMessage("Browsing history cleared")
         }
     }
-
-    // --- Theme, Liquid Glass Calibration, Privacy, Wallpaper Studio & Home Modules ---
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
@@ -920,8 +912,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // --- Market Quotes ---
-
     fun refreshMarketQuotes() {
         viewModelScope.launch {
             val prefs = prefsRepo.preferencesFlow.first()
@@ -954,8 +944,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
         }
     }
-
-    // --- Dynamic Extensions Engine (Built-In + Chrome Web Store + Manual Import) ---
 
     fun toggleExtensionInstalled(ext: ExtensionEntity) {
         viewModelScope.launch {
@@ -1091,10 +1079,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    /**
-     * Imports a Chromium .zip / .crx / .json / .js extension package via Android SAF OpenDocument,
-     * extracting manifest.json metadata, popup HTML, and JS content script safely without native code loading.
-     */
     fun importExtensionFromDocumentUri(uri: Uri) {
         viewModelScope.launch {
             val parsed = withContext(Dispatchers.IO) {
@@ -1130,7 +1114,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                                 extDesc = json.optString("description", extDesc)
                             }
                             else -> {
-                                // Try reading as ZIP / CRX archive containing manifest.json + popup html + content js
                                 val rawBytes = stream.readBytes()
                                 val zipStart = findZipSignatureOffset(rawBytes)
                                 if (zipStart >= 0) {
@@ -1267,8 +1250,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // --- Web3 Wallet ---
-
     fun sendToken(symbol: String, recipient: String, amount: Double) {
         if (recipient.trim().length < 6 || amount <= 0.0) {
             showMessage("Enter a valid address and amount")
@@ -1339,8 +1320,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (host in current) current - host else current + host
         }
     }
-
-    // --- Downloads & Video Grabber ---
 
     fun downloadMediaStream(stream: DetectedMediaStream) {
         val ext = when (stream.format) {
