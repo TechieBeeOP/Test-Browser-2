@@ -22,11 +22,21 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Run Gradle 9.3.1
+      - name: Fix debugConfig & Build APK
         run: |
+          sed -i '/signingConfig = signingConfigs.getByName("debugConfig")/d' app/build.gradle.kts || true
           curl -fsSL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o /tmp/gradle-9.3.1.zip
           unzip -qo /tmp/gradle-9.3.1.zip -d /opt/gradle
-          /opt/gradle/gradle-9.3.1/bin/gradle assembleDebug --no-daemon --stacktrace
+          /opt/gradle/gradle-9.3.1/bin/gradle assembleDebug --no-daemon 2>&1 | tee build.log
+        continue-on-error: true
+
+      - name: Show Exact Error if Failed
+        if: "!hashFiles('app/build/outputs/apk/debug/*.apk')"
+        run: |
+          echo "================ EXACT ERROR ================"
+          grep -E "(FAILURE:|What went wrong:|Caused by:|e: file://|Execution failed)" -A 5 build.log | head -n 45
+          echo "============================================="
+          exit 1
 
       - name: Rename APK
         run: |
