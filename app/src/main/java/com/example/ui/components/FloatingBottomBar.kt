@@ -1,11 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +38,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -46,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.animateDpAsState
 import com.example.R
 import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.theme.MonoFontFamily
@@ -68,6 +71,13 @@ fun FloatingLiquidGlassBottomBar(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalLiquidGlassPalette.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    fun dismissKeyboardAndFocus() {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
 
     // Tracks explicit user tap so pill appears only when tapped and disappears when idle
     var tappedIndex by remember { mutableIntStateOf(-1) }
@@ -107,7 +117,8 @@ fun FloatingLiquidGlassBottomBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .focusable(false),
         contentAlignment = Alignment.Center
     ) {
         BoxWithConstraints(
@@ -117,6 +128,7 @@ fun FloatingLiquidGlassBottomBar(
                 .height(66.dp)
                 .liquidGlass(shape = RoundedCornerShape(33.dp), elevation = 16.dp)
                 .padding(horizontal = 6.dp, vertical = 6.dp)
+                .focusable(false)
         ) {
             val slotWidth = maxWidth / 5
             val indicatorOffset by animateDpAsState(
@@ -160,7 +172,9 @@ fun FloatingLiquidGlassBottomBar(
             )
 
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusable(false),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -170,6 +184,7 @@ fun FloatingLiquidGlassBottomBar(
                     contentDesc = stringResource(R.string.cd_nav_home),
                     tag = "nav_home_button",
                     onClick = {
+                        dismissKeyboardAndFocus()
                         tappedIndex = 0
                         tapPulseKey++
                         onHomeClick()
@@ -223,6 +238,7 @@ fun FloatingLiquidGlassBottomBar(
                             indication = ripple(bounded = false, radius = 28.dp),
                             role = Role.Button,
                             onClick = {
+                                dismissKeyboardAndFocus()
                                 tappedIndex = -1
                                 onCenterActionClick()
                             }
@@ -274,6 +290,7 @@ fun FloatingLiquidGlassBottomBar(
                     contentDesc = "${stringResource(R.string.cd_nav_tabs)} ($openTabsCount)",
                     tag = "nav_tabs_button",
                     onClick = {
+                        dismissKeyboardAndFocus()
                         tappedIndex = 3
                         tapPulseKey++
                         onTabsClick()
@@ -304,6 +321,7 @@ fun FloatingLiquidGlassBottomBar(
                     contentDesc = stringResource(R.string.cd_nav_tools),
                     tag = "nav_tools_button",
                     onClick = {
+                        dismissKeyboardAndFocus()
                         tappedIndex = 4
                         tapPulseKey++
                         onToolsClick()
