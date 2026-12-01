@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
+import android.os.Message
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -63,10 +64,6 @@ class WebViewPool(private val context: Context) {
         const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-        /**
-         * Forces a real 1280px desktop viewport width/scale and desktop navigator hints so
-         * responsive sites & Chrome Web Store render full desktop layouts ("Add to Chrome").
-         */
         fun buildDesktopViewportJs(): String = """
             (function() {
                 try {
@@ -149,6 +146,8 @@ class WebViewPool(private val context: Context) {
 
             settings.apply {
                 javaScriptEnabled = true
+                javaScriptCanOpenWindowsAutomatically = true
+                setSupportMultipleWindows(true)
                 domStorageEnabled = !isIncognito
                 databaseEnabled = !isIncognito
                 loadWithOverviewMode = true
@@ -195,6 +194,38 @@ class WebViewPool(private val context: Context) {
             }
 
             webChromeClient = object : WebChromeClient() {
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: Message?
+                ): Boolean {
+                    val targetView = view ?: return false
+                    val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                    val dummyPopupView = WebView(context).apply {
+                        settings.javaScriptEnabled = true
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                popupView: WebView?,
+                                request: WebResourceRequest?
+                            ): Boolean {
+                                val popupUrl = request?.url?.toString()
+                                if (!popupUrl.isNullOrBlank()) {
+                                    val scheme = Uri.parse(popupUrl).scheme?.lowercase()
+                                    if (scheme == "http" || scheme == "https") {
+                                        targetView.loadUrl(popupUrl)
+                                    }
+                                }
+                                popupView?.destroy()
+                                return true
+                            }
+                        }
+                    }
+                    transport.webView = dummyPopupView
+                    resultMsg.sendToTarget()
+                    return true
+                }
+
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     callbacks.onProgressChanged(tabId, newProgress)
                 }
@@ -309,7 +340,6 @@ class WebViewPool(private val context: Context) {
         webView.settings.loadWithOverviewMode = true
         webView.settings.setSupportZoom(true)
         if (desktopMode) {
-            // Compute initial scale for a 1280px desktop viewport based on current view width
             val widthPx = webView.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
             val initialScalePct = ((widthPx.toFloat() / 1280f) * 100f).toInt().coerceIn(25, 100)
             webView.setInitialScale(initialScalePct)
@@ -325,7 +355,6 @@ class WebViewPool(private val context: Context) {
 
     fun applyDesktopModeToAll(desktopMode: Boolean, activeTabId: String? = null) {
         pool.forEach { (id, wv) ->
-            // Always force reload active tab immediately when switching Desktop/Mobile view
             applyDesktopSettings(wv, desktopMode, reload = (id == activeTabId || activeTabId == null))
         }
     }
