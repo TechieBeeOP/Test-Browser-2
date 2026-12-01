@@ -1297,10 +1297,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     type = "SWAP",
                     symbol = toSymbol,
                     amount = receivedAmount,
-                    counterparty = "$fromSymbol → $toSymbol"
+                    counterparty = "$fromSymbol -> $toSymbol"
                 )
             )
-            showMessage("Swapped ${"%.3f".format(fromAmount)} $fromSymbol → ${"%.3f".format(receivedAmount)} $toSymbol")
+            showMessage("Swapped ${"%.3f".format(fromAmount)} $fromSymbol -> ${"%.3f".format(receivedAmount)} $toSymbol")
         }
     }
 
