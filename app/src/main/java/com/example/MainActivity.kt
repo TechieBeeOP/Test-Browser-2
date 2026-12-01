@@ -384,31 +384,8 @@ fun BeeSurfRootApp(
                                 onInstallCwsExtension = { listing -> browserVm.installFromChromeWebStore(listing) }
                             )
 
-                            // Bug fix: drag zone was only top 96dp — user couldn't find the bar.
-                            // Now full-screen gesture: swipe UP anywhere → reveal bar, swipe DOWN → hide.
-                            var dragAccumY by remember { mutableStateOf(0f) }
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .fillMaxSize()
-                                    .pointerInput(destination, activeOverlay) {
-                                        detectVerticalDragGestures(
-                                            onDragStart = { dragAccumY = 0f },
-                                            onVerticalDrag = { _, dragAmount ->
-                                                dragAccumY += dragAmount
-                                                // Swipe UP (negative dragAmount) → show bar
-                                                if (dragAccumY < -40f) {
-                                                    revealBottomBarInBrowser = true
-                                                }
-                                                // Swipe DOWN (positive dragAmount) → hide bar
-                                                else if (dragAccumY > 40f) {
-                                                    revealBottomBarInBrowser = false
-                                                }
-                                            }
-                                        )
-                                    }
-                            )
+                            // Swipe detection handled inside BrowserScreen's WebView touch listener
+                            // so WebView clicks are never blocked.
                         }
                     } else {
                         LaunchedEffect(Unit) {
