@@ -43,8 +43,7 @@ fun <T> liquidGlassSpring(): SpringSpec<T> = spring(
 )
 
 /**
- * Applies real-time Android 12+ RenderEffect blur to a backdrop surface (e.g. wallpaper layer)
- * so floating Liquid Glass cards and bars refract real diffused light behind them.
+ * Applies real-time Android 12+ RenderEffect blur to a surface or backdrop layer.
  */
 fun Modifier.backdropBlur(radiusDp: Dp): Modifier = this.graphicsLayer {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radiusDp > 0.dp) {
@@ -56,15 +55,9 @@ fun Modifier.backdropBlur(radiusDp: Dp): Modifier = this.graphicsLayer {
 }
 
 /**
- * Authentic Apple iOS 26 "Liquid Glass" Surface Modifier:
- * 1. Soft ambient elevation shadow calibrated to Day/Night mode.
- * 2. Multi-stop vertical luminance gradient calibrated to the user's Glass Translucency slider
- *    (smoky 22-28% crystal glass in Dark Mode; milky crystal frost in Day Mode).
- * 3. Diagonal 1.dp silver-white specular rim border (bright top-left highlight fading to subtle edge).
- * 4. Top-edge optical specular caustic band drawn behind content.
- *
- * NOTE: Never stack `liquidGlass` inside another `liquidGlass` container;
- * inner active pills use clean tinted/solid high-contrast capsules instead.
+ * Unified Apple iOS 26 + Material 3 "Liquid Glass" Surface Modifier:
+ * Applies consistent frosted blur, calibrated translucent luminance,
+ * specular rim border, and top-edge highlight across all glass surfaces.
  */
 fun Modifier.liquidGlass(
     shape: Shape = RoundedCornerShape(24.dp),
@@ -74,20 +67,31 @@ fun Modifier.liquidGlass(
     paletteOverride: LiquidGlassPalette? = null
 ): Modifier = composed {
     val palette = paletteOverride ?: LocalLiquidGlassPalette.current
-    val topSheen = (tintOverride ?: palette.glassTopSheen).copy(
-        alpha = ((tintOverride ?: palette.glassTopSheen).alpha * alphaMultiplier).coerceIn(0f, 1f)
+    val effectiveBlurDp = if (palette.blurRadiusDp > 0.dp) {
+        palette.blurRadiusDp.coerceIn(12.dp, 28.dp)
+    } else {
+        18.dp
+    }
+
+    val safeAlpha = alphaMultiplier.coerceIn(0.2f, 1.25f)
+    val baseTop = tintOverride ?: palette.glassTopSheen
+    val baseMid = tintOverride ?: palette.glassBody
+    val baseBottom = tintOverride ?: palette.glassBottomAmbient
+
+    val topSheen = baseTop.copy(
+        alpha = (baseTop.alpha * safeAlpha).coerceIn(if (palette.isDark) 0.18f else 0.36f, 0.92f)
     )
-    val midBody = (tintOverride ?: palette.glassBody).copy(
-        alpha = ((tintOverride ?: palette.glassBody).alpha * alphaMultiplier).coerceIn(0f, 1f)
+    val midBody = baseMid.copy(
+        alpha = (baseMid.alpha * safeAlpha).coerceIn(if (palette.isDark) 0.24f else 0.44f, 0.94f)
     )
-    val bottomAmbient = (tintOverride ?: palette.glassBottomAmbient).copy(
-        alpha = ((tintOverride ?: palette.glassBottomAmbient).alpha * alphaMultiplier).coerceIn(0f, 1f)
+    val bottomAmbient = baseBottom.copy(
+        alpha = (baseBottom.alpha * safeAlpha).coerceIn(if (palette.isDark) 0.30f else 0.50f, 0.96f)
     )
 
     val luminanceBrush = Brush.verticalGradient(
         colorStops = arrayOf(
             0.0f to topSheen,
-            0.35f to midBody,
+            0.40f to midBody,
             1.0f to bottomAmbient
         )
     )
@@ -95,14 +99,14 @@ fun Modifier.liquidGlass(
     val rimBrush = Brush.linearGradient(
         colorStops = arrayOf(
             0.0f to palette.rimTopLeftHighlight,
-            0.48f to palette.rimMidEdge,
+            0.50f to palette.rimMidEdge,
             1.0f to palette.rimBottomRightFade
         ),
         start = Offset(0f, 0f),
         end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
     )
 
-    val frostFactor = (palette.blurRadiusDp.value / 30f).coerceIn(0f, 1f)
+    val frostFactor = (effectiveBlurDp.value / 28f).coerceIn(0f, 1f)
 
     this
         .shadow(
@@ -113,13 +117,21 @@ fun Modifier.liquidGlass(
             clip = false
         )
         .clip(shape)
+        .graphicsLayer {
+            clip = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && effectiveBlurDp > 0.dp) {
+                val blurPx = effectiveBlurDp.toPx().coerceAtLeast(1f)
+                renderEffect = AndroidRenderEffect
+                    .createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+                    .asComposeRenderEffect()
+            }
+        }
         .background(brush = luminanceBrush, shape = shape)
         .drawBehind {
-            // Subtle top-edge optical specular caustic band scaled by blur/frost feel
             val causticTopAlpha = if (palette.isDark) {
-                (0.14f + frostFactor * 0.14f).coerceIn(0.10f, 0.30f)
+                (0.16f + frostFactor * 0.14f).coerceIn(0.14f, 0.32f)
             } else {
-                (0.32f + frostFactor * 0.24f).coerceIn(0.25f, 0.60f)
+                (0.34f + frostFactor * 0.22f).coerceIn(0.30f, 0.58f)
             }
             drawRect(
                 brush = Brush.verticalGradient(
@@ -128,7 +140,7 @@ fun Modifier.liquidGlass(
                         Color.Transparent
                     ),
                     startY = 0f,
-                    endY = (size.height * 0.30f).coerceAtLeast(1f)
+                    endY = (size.height * 0.32f).coerceAtLeast(1f)
                 )
             )
         }
