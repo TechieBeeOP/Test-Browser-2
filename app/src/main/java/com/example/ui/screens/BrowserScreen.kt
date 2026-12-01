@@ -112,6 +112,8 @@ fun BrowserScreen(
     val urlFocusRequester = remember { FocusRequester() }
     var isEditingUrl by remember { mutableStateOf(false) }
     var urlInput by remember(tab.id, tab.url) { mutableStateOf(tab.url) }
+    // Ref so WebView's setOnTouchListener (Android View layer) always sees latest value
+    val isEditingUrlRef = remember { androidx.compose.runtime.mutableStateOf(false) }
 
     val domainHost = remember(tab.url) {
         runCatching { Uri.parse(tab.url).host?.removePrefix("www.") }.getOrNull()
@@ -130,6 +132,10 @@ fun BrowserScreen(
         if (!isEditingUrl) {
             urlInput = tab.url
         }
+    }
+    // Keep ref in sync so WebView touch handler sees current state
+    LaunchedEffect(isEditingUrl) {
+        isEditingUrlRef.value = isEditingUrl
     }
 
     val topBarHeight by animateDpAsState(
@@ -179,6 +185,16 @@ fun BrowserScreen(
                     )
                     wv.isFocusable = true
                     wv.isFocusableInTouchMode = true
+                    // Bug fix: when user taps WebView, clear URL bar focus so
+                    // keyboard doesn't re-open on the address bar accidentally.
+                    wv.setOnTouchListener { v, event ->
+                        if (isEditingUrlRef.value) {
+                            isEditingUrl = false
+                            isEditingUrlRef.value = false
+                            focusManager.clearFocus(force = true)
+                        }
+                        v.onTouchEvent(event)
+                    }
                     if (container.childCount == 0 || container.getChildAt(0) !== wv) {
                         (wv.parent as? ViewGroup)?.removeView(wv)
                         container.removeAllViews()
@@ -262,8 +278,15 @@ fun BrowserScreen(
                     modifier = Modifier
                         .weight(1f)
                         .height(topBarHeight)
-                        .clickable(enabled = isCondensed && !isEditingUrl) {
-                            onExpandTopBar()
+                        .clickable {
+                            if (isCondensed && !isEditingUrl) {
+                                onExpandTopBar()
+                            }
+                            // Bug fix: explicitly set editing mode so TextField
+                            // accepts focus + keyboard only on deliberate user tap.
+                            isEditingUrl = true
+                            urlInput = tab.url
+                            runCatching { urlFocusRequester.requestFocus() }
                         },
                     shape = RoundedCornerShape(26.dp),
                     elevation = 12.dp
@@ -380,8 +403,11 @@ fun BrowserScreen(
                                 Box(modifier = Modifier.weight(1f)) {
                                     BasicTextField(
                                         value = if (isEditingUrl) urlInput else domainHost,
-                                        onValueChange = { urlInput = it },
+                                        onValueChange = { if (isEditingUrl) urlInput = it },
                                         singleLine = true,
+                                        // Bug fix: when not editing, keyboard must never open.
+                                        // readOnly=true blocks keyboard but keeps text visible.
+                                        readOnly = !isEditingUrl,
                                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                                             fontFamily = MonoFontFamily,
                                             color = MaterialTheme.colorScheme.onSurface
@@ -390,7 +416,7 @@ fun BrowserScreen(
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                                         keyboardActions = KeyboardActions(
                                             onGo = {
-                                                focusManager.clearFocus()
+                                                focusManager.clearFocus(force = true)
                                                 isEditingUrl = false
                                                 if (urlInput.isNotBlank()) {
                                                     onNavigateUrl(urlInput)
@@ -401,6 +427,13 @@ fun BrowserScreen(
                                             .fillMaxWidth()
                                             .focusRequester(urlFocusRequester)
                                             .onFocusChanged { state ->
+                                                // Bug fix: only accept focus when user explicitly
+                                                // tapped the bar (isEditingUrl already set true).
+                                                // Reject accidental focus from WebView interactions.
+                                                if (state.isFocused && !isEditingUrl) {
+                                                    focusManager.clearFocus(force = true)
+                                                    return@onFocusChanged
+                                                }
                                                 isEditingUrl = state.isFocused
                                                 if (state.isFocused) {
                                                     urlInput = tab.url
