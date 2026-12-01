@@ -197,16 +197,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun streamPriorityRank(format: String): Int = when (format.uppercase()) {
-        "MP4" -> 1
-        "WEBM" -> 2
-        "MKV" -> 3
-        "HLS" -> 4
-        "DASH" -> 5
-        "AUDIO" -> 6
-        else -> 9
-    }
-
     private suspend fun restoreSavedNormalTabs() {
         val saved = database.tabDao().getNormalTabsOnce()
         if (saved.isNotEmpty()) {
@@ -276,20 +266,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             viewModelScope.launch { prefsRepo.incrementBlockedCount(1L) }
         },
         onMediaDetected = { tabId, stream ->
-            if (ExtensionBridge.isLikelyJunkMediaUrl(stream.url)) return@WebViewCallbacks
             _detectedStreams.update { map ->
                 val list = map[tabId].orEmpty()
                 if (list.any { it.url == stream.url }) map
-                else {
-                    val ranked = (list + stream)
-                        .sortedBy { streamPriorityRank(it.format) }
-                        .take(12)
-                    map + (tabId to ranked)
-                }
+                else map + (tabId to (list + stream))
             }
         },
         onDownloadRequested = { url, fileName, mimeType ->
-            if (ExtensionBridge.isLikelyJunkMediaUrl(url)) return@WebViewCallbacks
             downloadEngine.enqueue(url, fileName, mimeType)
             showMessage("Downloading ${fileName ?: "file"}...")
         },
@@ -1314,10 +1297,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     type = "SWAP",
                     symbol = toSymbol,
                     amount = receivedAmount,
-                    counterparty = "$fromSymbol → $toSymbol"
+                    counterparty = "$fromSymbol -> $toSymbol"
                 )
             )
-            showMessage("Swapped ${"%.3f".format(fromAmount)} $fromSymbol → ${"%.3f".format(receivedAmount)} $toSymbol")
+            showMessage("Swapped ${"%.3f".format(fromAmount)} $fromSymbol -> ${"%.3f".format(receivedAmount)} $toSymbol")
         }
     }
 
@@ -1339,42 +1322,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun downloadMediaStream(stream: DetectedMediaStream) {
-        if (ExtensionBridge.isLikelyJunkMediaUrl(stream.url)) {
-            showMessage("Skipped invalid or preview stream URL")
-            return
+        val ext = when (stream.format) {
+            "HLS" -> "m3u8"
+            "WEBM" -> "webm"
+            "AUDIO" -> "mp3"
+            else -> "mp4"
         }
-        val cleanBase = stream.title
-            .take(36)
-            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
-            .trim('_')
-            .ifBlank { "beesurf_media" }
-
-        when (stream.format.uppercase()) {
-            "HLS", "DASH" -> {
-                val manifestExt = if (stream.format.equals("DASH", ignoreCase = true)) "mpd" else "m3u8"
-                val mime = if (manifestExt == "mpd") "application/dash+xml" else "application/vnd.apple.mpegurl"
-                downloadEngine.enqueue(stream.url, "${cleanBase}.$manifestExt", mime)
-                showMessage("Queued ${stream.format} stream manifest (large HLS streams require segment merge)")
-            }
-            "WEBM" -> {
-                downloadEngine.enqueue(stream.url, "${cleanBase}.webm", "video/webm")
-                showMessage("Downloading WebM video...")
-            }
-            "MKV" -> {
-                downloadEngine.enqueue(stream.url, "${cleanBase}.mkv", "video/x-matroska")
-                showMessage("Downloading MKV video...")
-            }
-            "AUDIO" -> {
-                val audioExt = if (stream.url.lowercase().substringBefore('?').endsWith(".m4a")) "m4a" else "mp3"
-                val audioMime = if (audioExt == "m4a") "audio/mp4" else "audio/mpeg"
-                downloadEngine.enqueue(stream.url, "${cleanBase}.$audioExt", audioMime)
-                showMessage("Downloading audio stream...")
-            }
-            else -> {
-                downloadEngine.enqueue(stream.url, "${cleanBase}.mp4", "video/mp4")
-                showMessage("Downloading MP4 video...")
-            }
-        }
+        val cleanName = "${stream.title.take(30).replace(Regex("[^a-zA-Z0-9]"), "_")}.$ext"
+        downloadEngine.enqueue(stream.url, cleanName, "video/$ext")
+        showMessage("Added to Download Queue")
     }
 
     fun enqueueManualDownload(url: String) {
