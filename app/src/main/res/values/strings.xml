@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">Bee Surf</string>
+    <string name="home_greeting">Welcome, TechieBeeOP</string>
+    <string name="search_placeholder">Search or enter website name</string>
+    <string name="cd_profile_button">Profile and cloud sync</string>
+    <string name="cd_settings_button">Browser settings</string>
+    <string name="cd_google_search">Search with Google</string>
+    <string name="cd_google_lens">Visual search with Google Lens</string>
+    <string name="cd_voice_search">Voice search</string>
+    <string name="cd_nav_home">Home</string>
+    <string name="cd_nav_search">Search</string>
+    <string name="cd_nav_center_action">Quick actions menu</string>
+    <string name="cd_nav_tabs">Open tabs</string>
+    <string name="cd_nav_tools">Apps and tools</string>
+    <string name="cd_security_lock">Site security info</string>
+    <string name="cd_reload_page">Reload page</string>
+    <string name="cd_stop_loading">Stop loading</string>
+    <string name="cd_new_tab">New tab</string>
+    <string name="cd_close_tab">Close tab</string>
+    <string name="cd_navigate_back">Navigate back</string>
+    <string name="cd_navigate_forward">Navigate forward</string>
+    <string name="tab_normal">Normal</string>
+    <string name="tab_private">Private</string>
+    <string name="close_all">Close All</string>
+    <string name="action_new_tab">New Tab</string>
+    <string name="action_video_grabber">Video Grabber</string>
+    <string name="action_extensions">Extensions</string>
+    <string name="action_home">Home</string>
+    <string name="action_browser_menu">Browser Menu</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="sign_out">Sign Out</string>
+</resources>

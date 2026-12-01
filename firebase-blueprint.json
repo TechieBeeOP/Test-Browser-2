@@ -1,0 +1,87 @@
+{
+  "entities": {
+    "UserSyncProfile": {
+      "title": "UserSyncProfile",
+      "description": "Synced Bee Surf user preferences, theme posture, privacy toggles, and home screen layout.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated Firebase UID owning this profile." },
+        "displayName": { "type": "string", "description": "User display name shown in greeting/profile." },
+        "darkMode": { "type": "boolean", "description": "True when Night Mode (Obsidian Liquid Glass) is active." },
+        "wallpaperMode": { "type": "string", "enum": ["GRADIENT", "BING_DAILY", "CUSTOM_GALLERY"] },
+        "rotationIntervalHours": { "type": "integer", "description": "Hours between automatic scenic wallpaper rotations." },
+        "adBlockEnabled": { "type": "boolean", "description": "Whether the built-in ad and tracker blocker is enabled." },
+        "dohEnabled": { "type": "boolean", "description": "Whether DNS-over-HTTPS is enabled." },
+        "dohProvider": { "type": "string", "enum": ["CLOUDFLARE", "QUAD9", "GOOGLE"] },
+        "desktopModeEnabled": { "type": "boolean", "description": "Whether desktop User-Agent mode is enabled." },
+        "showSpeedDial": { "type": "boolean" },
+        "showWidgets": { "type": "boolean" },
+        "showHistory": { "type": "boolean" },
+        "showMarket": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "darkMode",
+        "wallpaperMode",
+        "rotationIntervalHours",
+        "adBlockEnabled",
+        "dohEnabled",
+        "dohProvider",
+        "desktopModeEnabled",
+        "showSpeedDial",
+        "showWidgets",
+        "showHistory",
+        "showMarket",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedBookmark": {
+      "title": "SyncedBookmark",
+      "description": "Synced Bee Surf Speed Dial shortcut or saved bookmark.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated Firebase UID owning this bookmark." },
+        "title": { "type": "string", "description": "Bookmark or shortcut title." },
+        "url": { "type": "string", "description": "Normalized HTTP/HTTPS URL." },
+        "accentHex": { "type": "string", "description": "Accent badge hex color string." },
+        "position": { "type": "integer", "description": "Sort position in Speed Dial grid." },
+        "speedDial": { "type": "boolean", "description": "True if pinned to Home Speed Dial." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "url", "accentHex", "position", "speedDial", "createdAt", "updatedAt"]
+    },
+    "SyncedHistoryEntry": {
+      "title": "SyncedHistoryEntry",
+      "description": "Synced non-incognito browsing history record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated Firebase UID owning this history item." },
+        "title": { "type": "string", "description": "Visited page title." },
+        "url": { "type": "string", "description": "Visited page URL." },
+        "visitedAtMs": { "type": "integer", "description": "Client epoch millisecond timestamp of visit." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "url", "visitedAtMs", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserSyncProfile" },
+      "description": "Per-user synced browser preferences and home screen module configuration."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/SyncedBookmark" },
+      "description": "Per-user synced Speed Dial shortcuts and bookmarks."
+    },
+    "/users/{userId}/history/{historyId}": {
+      "schema": { "$ref": "#/entities/SyncedHistoryEntry" },
+      "description": "Per-user synced browsing history records (incognito excluded)."
+    }
+  }
+}

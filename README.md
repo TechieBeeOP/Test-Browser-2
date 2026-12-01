@@ -1,36 +1,22 @@
 <div align="center">
-  <img src="logo.png" alt="Bee Surf Logo" width="150" />
-  <h1>Bee Surf — Liquid Glass Web3 Browser</h1>
-  <p>A modern, high-speed Android browser built with <b>Kotlin</b> and <b>Jetpack Compose</b>, featuring a translucent <b>Liquid Glass UI</b>, native Web3 capabilities, and Chromium extension support.</p>
+<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
 </div>
 
----
+# Run and deploy your AI Studio app
 
-## ✨ Key Features
+This contains everything you need to run your app locally.
 
-- **Liquid Glass Aesthetics:** Translucent frosted-glass floating bars with edge-to-edge infinite content scrolling.
-- **Web3 Ready:** Integrated Web3 wallet dashboard alongside support for popular browser extensions.
-- **Smart Media & Tools:** Built-in Video Grabber, sequential Download Manager, Ad & Tracker Blocker, and DoH privacy controls.
-- **Hybrid Cloud Sync:** Seamless bookmark, history, and speed-dial synchronization via Firebase.
-- **Adaptive Themes:** Dynamic Day & Night modes with custom wallpaper and ambient blur overlays.
+View your app in AI Studio: https://ai.studio/apps/f78a2ecd-cf00-4e18-b72e-669799048323
 
----
+## Run Locally
 
-## 🛠️ Tech Stack
+**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
 
-- **Language:** Kotlin
-- **UI Framework:** Jetpack Compose (Material 3 + Custom Glass Shaders/Blur)
-- **Backend & Sync:** Firebase Firestore & Authentication
-- **Build System:** Gradle (Automated via GitHub Actions)
 
----
-
-## 📥 Installation
-
-1. Go to the [**Releases**](../../releases) section of this repository.
-2. Download the latest `BeeSurf.apk` file.
-3. Install it on your Android device (enable *Install from unknown sources* if prompted).
-
----
-
-<p align="center">Developed by <b>TechieBeeOP</b></p>
+1. Open Android Studio
+2. Select **Open** and choose the directory containing this project
+3. Allow Android Studio to fix any incompatibilities as it imports the project.
+4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
+5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
+6. Run the app on an emulator or physical device
+7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.

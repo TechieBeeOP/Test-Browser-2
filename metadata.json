@@ -1,0 +1,6 @@
+{
+  "name": "Bee Surf",
+  "description": "Personal Android browser with an iOS 26 Liquid Glass design system, multi-tab WebView engine, dual-mode dynamic backdrops, extensions bridge, Web3 wallet, download manager, video grabber, and hybrid cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
