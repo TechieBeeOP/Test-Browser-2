@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.browser.ChromeWebStoreListing
 import com.example.browser.WebViewCallbacks
@@ -80,15 +82,6 @@ import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.liquidGlassSpring
 import com.example.viewmodel.BrowserTabUi
 
-/**
- * Browser Webpage View (Infinite Edge-to-Edge Scroll):
- * - Top Floating Bar below status bar: Circular frosted-glass profile avatar on left +
- *   translucent pill-shaped Liquid Glass address bar on right (lock icon, domain URL,
- *   1-tap Add-to-Bookmark Star ☆/★ button, and refresh/stop icon).
- * - Includes live banners for Web3 MetaMask dApp approvals and Chrome Web Store one-tap install.
- * - Webpage starts cleanly below the top floating address bar (zero status bar overlap),
- *   while scrolling infinitely underneath the bottom floating capsule bar.
- */
 @Composable
 fun BrowserScreen(
     tab: BrowserTabUi,
@@ -133,12 +126,17 @@ fun BrowserScreen(
         }
     }
 
+    LaunchedEffect(tab.id, tab.url) {
+        if (!isEditingUrl) {
+            urlInput = tab.url
+        }
+    }
+
     val topBarHeight by animateDpAsState(
         targetValue = if (isCondensed && !isEditingUrl) 40.dp else 50.dp,
         animationSpec = liquidGlassSpring(),
         label = "browser_top_bar_height"
     )
-    // Clean clearance below status bar + floating top bar so page headers never overlap status bar
     val webViewTopInset by animateDpAsState(
         targetValue = if (isCondensed && !isEditingUrl) 52.dp else 64.dp,
         animationSpec = liquidGlassSpring(),
@@ -150,11 +148,11 @@ fun BrowserScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Infinite Edge-to-Edge Android WebView:
-        // Starts cleanly below the top floating bar, scrolls all the way underneath the bottom floating bar
+        // WebView container
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .zIndex(0f)
                 .statusBarsPadding()
                 .padding(top = webViewTopInset)
         ) {
@@ -168,6 +166,8 @@ fun BrowserScreen(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
+                        isClickable = false
+                        isFocusable = false
                     }
                 },
                 update = { container ->
@@ -177,6 +177,8 @@ fun BrowserScreen(
                         isIncognito = tab.isIncognito,
                         callbacks = callbacks
                     )
+                    wv.isFocusable = true
+                    wv.isFocusableInTouchMode = true
                     if (container.childCount == 0 || container.getChildAt(0) !== wv) {
                         (wv.parent as? ViewGroup)?.removeView(wv)
                         container.removeAllViews()
@@ -192,26 +194,29 @@ fun BrowserScreen(
             )
         }
 
-        // Subtle atmospheric bottom edge diffusion behind the floating capsule bar so scrolling content fades gracefully
+        // Non-interactive bottom fade scrim
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(92.dp)
+                .height(84.dp)
                 .align(Alignment.BottomCenter)
+                .zIndex(1f)
+                .clearAndSetSemantics {}
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            MaterialTheme.colorScheme.background.copy(alpha = 0.52f)
+                            MaterialTheme.colorScheme.background.copy(alpha = 0.45f)
                         )
                     )
                 )
         )
 
-        // Top Floating Bar: Circular Profile Avatar (Left) + Translucent Pill Address Bar (Right)
+        // Top Floating Bar
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .zIndex(2f)
                 .statusBarsPadding()
                 .padding(top = 6.dp, start = 14.dp, end = 14.dp)
                 .align(Alignment.TopCenter),
@@ -222,10 +227,13 @@ fun BrowserScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Circular frosted-glass profile icon on the left
                 AnimatedVisibility(visible = !isCondensed || isEditingUrl) {
                     LiquidGlassCircleButton(
-                        onClick = onProfileClick,
+                        onClick = {
+                            focusManager.clearFocus()
+                            isEditingUrl = false
+                            onProfileClick()
+                        },
                         size = 48.dp,
                         modifier = Modifier.testTag("browser_profile_button")
                     ) {
@@ -250,7 +258,6 @@ fun BrowserScreen(
                     }
                 }
 
-                // Translucent pill-shaped Liquid Glass address bar on the right
                 LiquidGlassSurface(
                     modifier = Modifier
                         .weight(1f)
@@ -336,7 +343,6 @@ fun BrowserScreen(
                                     }
                                 }
 
-                                // Lock / Incognito / Shield icon
                                 Box(
                                     modifier = Modifier
                                         .padding(start = 4.dp)
@@ -371,7 +377,6 @@ fun BrowserScreen(
 
                                 Spacer(Modifier.width(7.dp))
 
-                                // Editable URL / Domain Field
                                 Box(modifier = Modifier.weight(1f)) {
                                     BasicTextField(
                                         value = if (isEditingUrl) urlInput else domainHost,
@@ -405,7 +410,6 @@ fun BrowserScreen(
                                     )
                                 }
 
-                                // Subtle 1280px Desktop View badge when active
                                 if (desktopModeEnabled && !isEditingUrl) {
                                     Box(
                                         modifier = Modifier
@@ -426,7 +430,6 @@ fun BrowserScreen(
                                     Spacer(Modifier.width(2.dp))
                                 }
 
-                                // Dedicated 1-Tap "Add to Bookmark" Star Button (☆ / ★)
                                 if (!isEditingUrl) {
                                     IconButton(
                                         onClick = onToggleBookmark,
@@ -459,7 +462,6 @@ fun BrowserScreen(
                                     }
                                 }
 
-                                // Curved-Outline Refresh / Stop button
                                 IconButton(
                                     onClick = {
                                         if (isEditingUrl) {
@@ -506,7 +508,6 @@ fun BrowserScreen(
                 }
             }
 
-            // Live Chrome Web Store Extension Detection Banner (1-tap install into Extensions Popover)
             AnimatedVisibility(
                 visible = detectedCwsListing != null,
                 enter = fadeIn(liquidGlassSpring()),
@@ -568,7 +569,6 @@ fun BrowserScreen(
                 }
             }
 
-            // Live Web3 MetaMask dApp connection prompt banner
             AnimatedVisibility(
                 visible = pendingDappHost != null,
                 enter = fadeIn(liquidGlassSpring()),
