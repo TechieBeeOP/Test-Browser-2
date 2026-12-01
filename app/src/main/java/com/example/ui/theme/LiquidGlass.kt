@@ -58,7 +58,7 @@ fun Modifier.backdropBlur(radiusDp: Dp): Modifier = this.graphicsLayer {
 /**
  * Unified Apple iOS 26 + Material 3 "Liquid Glass" Surface Modifier:
  * Renders calibrated translucent glass luminance, top specular sheen, and rim border
- * WITHOUT blurring child text or icons.
+ * WITHOUT blurring child text or icons or blocking clicks.
  */
 fun Modifier.liquidGlass(
     shape: Shape = RoundedCornerShape(24.dp),
