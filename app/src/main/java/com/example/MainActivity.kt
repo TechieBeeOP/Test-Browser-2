@@ -175,11 +175,22 @@ fun BeeSurfRootApp(
         keyboardController?.hide()
     }
 
-    LaunchedEffect(destination, activeOverlay, activeTabId) {
-        dismissFocusAndKeyboard()
-        if (destination == MainDestination.BROWSER && activeOverlay == ToolOverlay.NONE) {
+    // Bug fix: Bottom bar was permanently hidden in browser.
+    // Now: briefly show bar when entering browser or switching tabs, then auto-hide.
+    // User can always swipe DOWN from top-96dp zone to reveal it again.
+    LaunchedEffect(destination, activeTabId) {
+        if (destination == MainDestination.BROWSER) {
+            revealBottomBarInBrowser = true
+            kotlinx.coroutines.delay(2200L)
             revealBottomBarInBrowser = false
-        } else if (destination != MainDestination.BROWSER) {
+        } else {
+            revealBottomBarInBrowser = false
+        }
+    }
+
+    LaunchedEffect(activeOverlay) {
+        dismissFocusAndKeyboard()
+        if (activeOverlay != ToolOverlay.NONE && destination == MainDestination.BROWSER) {
             revealBottomBarInBrowser = false
         }
     }
@@ -373,20 +384,25 @@ fun BeeSurfRootApp(
                                 onInstallCwsExtension = { listing -> browserVm.installFromChromeWebStore(listing) }
                             )
 
+                            // Bug fix: drag zone was only top 96dp — user couldn't find the bar.
+                            // Now full-screen gesture: swipe UP anywhere → reveal bar, swipe DOWN → hide.
                             var dragAccumY by remember { mutableStateOf(0f) }
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.TopCenter)
+                                    .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
-                                    .height(96.dp)
+                                    .fillMaxSize()
                                     .pointerInput(destination, activeOverlay) {
                                         detectVerticalDragGestures(
                                             onDragStart = { dragAccumY = 0f },
                                             onVerticalDrag = { _, dragAmount ->
                                                 dragAccumY += dragAmount
-                                                if (dragAccumY > 36f) {
+                                                // Swipe UP (negative dragAmount) → show bar
+                                                if (dragAccumY < -40f) {
                                                     revealBottomBarInBrowser = true
-                                                } else if (dragAccumY < -36f) {
+                                                }
+                                                // Swipe DOWN (positive dragAmount) → hide bar
+                                                else if (dragAccumY > 40f) {
                                                     revealBottomBarInBrowser = false
                                                 }
                                             }
