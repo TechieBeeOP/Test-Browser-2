@@ -1,8 +1,6 @@
 name: Build BeeSurf APK
 
 on:
-  push:
-    branches: [ "main" ]
   workflow_dispatch:
 
 permissions:
@@ -50,6 +48,7 @@ jobs:
           path: BeeSurf.apk
 
       - name: Create GitHub Release
+        if: hashFiles('BeeSurf.apk') != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
