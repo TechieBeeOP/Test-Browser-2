@@ -150,8 +150,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _focusSearchBarSignal = MutableStateFlow(0)
     val focusSearchBarSignal: StateFlow<Int> = _focusSearchBarSignal.asStateFlow()
 
-    private val _detectedStreams = MutableStateFlow(emptyMap<String, List<DetectedMediaStream>>())
-    val detectedStreams: StateFlow>> = _detectedStreams.asStateFlow()
+    private val _detectedStreams =
+        MutableStateFlow>>(emptyMap())
+
+    val detectedStreams: StateFlow>> =
+        _detectedStreams.asStateFlow()
 
     private val _connectedDapps = MutableStateFlow<Set<String>>(setOf("app.uniswap.org"))
     val connectedDapps: StateFlow<Set<String>> = _connectedDapps.asStateFlow()
