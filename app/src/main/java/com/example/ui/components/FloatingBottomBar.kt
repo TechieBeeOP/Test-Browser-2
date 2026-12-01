@@ -26,8 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,15 +53,8 @@ import com.example.ui.theme.liquidGlass
 import com.example.ui.theme.liquidGlassSpring
 import com.example.viewmodel.MainDestination
 import com.example.viewmodel.ToolOverlay
+import kotlinx.coroutines.delay
 
-/**
- * Persistent Gemini-Style Floating Liquid Glass Capsule Bar across Home, Browser, and Tabs:
- * 0: Home (glowing frosted selection pill when active)
- * 1: Search
- * 2: Glowing purple-blue gradient Center Action Orb
- * 3: Tabs (with live badge count)
- * 4: Apps (2x2 Solar squircle grid)
- */
 @Composable
 fun FloatingLiquidGlassBottomBar(
     destination: MainDestination,
@@ -73,7 +69,18 @@ fun FloatingLiquidGlassBottomBar(
 ) {
     val palette = LocalLiquidGlassPalette.current
 
-    val selectedIndex = when {
+    // Tracks explicit user tap so pill appears only when tapped and disappears when idle
+    var tappedIndex by remember { mutableIntStateOf(-1) }
+    var tapPulseKey by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(tapPulseKey) {
+        if (tappedIndex >= 0) {
+            delay(650L)
+            tappedIndex = -1
+        }
+    }
+
+    val overlayOrTabIndex = when {
         activeOverlay == ToolOverlay.QUICK_ACTIONS || activeOverlay == ToolOverlay.BROWSER_MENU -> 2
         activeOverlay == ToolOverlay.APPS_TOOLS ||
             activeOverlay == ToolOverlay.EXTENSIONS_POPOVER ||
@@ -83,10 +90,18 @@ fun FloatingLiquidGlassBottomBar(
             activeOverlay == ToolOverlay.DOWNLOADS ||
             activeOverlay == ToolOverlay.VIDEO_GRABBER ||
             activeOverlay == ToolOverlay.CAST_PICKER -> 4
-        destination == MainDestination.HOME -> 0
         destination == MainDestination.TABS -> 3
-        else -> 1
+        else -> -1
     }
+
+    val activePillIndex = when {
+        tappedIndex in listOf(0, 1, 3, 4) -> tappedIndex
+        overlayOrTabIndex in listOf(0, 1, 3, 4) -> overlayOrTabIndex
+        else -> -1
+    }
+
+    val showPill = activePillIndex in listOf(0, 1, 3, 4)
+    val safeTargetIndex = if (showPill) activePillIndex else 0
 
     Box(
         modifier = modifier
@@ -105,17 +120,16 @@ fun FloatingLiquidGlassBottomBar(
         ) {
             val slotWidth = maxWidth / 5
             val indicatorOffset by animateDpAsState(
-                targetValue = slotWidth * selectedIndex,
+                targetValue = slotWidth * safeTargetIndex,
                 animationSpec = liquidGlassSpring(),
                 label = "gemini_capsule_pill_slide"
             )
             val pillAlpha by animateFloatAsState(
-                targetValue = if (selectedIndex == 2) 0f else 1f,
+                targetValue = if (showPill) 1f else 0f,
                 animationSpec = liquidGlassSpring(),
                 label = "selection_pill_visibility"
             )
 
-            // Glowing frosted selection pill behind active non-orb item (clean high-contrast capsule)
             val glowingPillFill = if (palette.isDark) {
                 Brush.verticalGradient(
                     colors = listOf(Color(0x40FFFFFF), Color(0x24C7D2FE))
@@ -152,10 +166,14 @@ fun FloatingLiquidGlassBottomBar(
             ) {
                 // 0: Home
                 BottomBarSlot(
-                    selected = selectedIndex == 0,
+                    selected = showPill && activePillIndex == 0,
                     contentDesc = stringResource(R.string.cd_nav_home),
                     tag = "nav_home_button",
-                    onClick = onHomeClick,
+                    onClick = {
+                        tappedIndex = 0
+                        tapPulseKey++
+                        onHomeClick()
+                    },
                     modifier = Modifier.weight(1f)
                 ) { tint ->
                     SolarOutlineIcon(
@@ -168,10 +186,14 @@ fun FloatingLiquidGlassBottomBar(
 
                 // 1: Search
                 BottomBarSlot(
-                    selected = selectedIndex == 1,
+                    selected = showPill && activePillIndex == 1,
                     contentDesc = stringResource(R.string.cd_nav_search),
                     tag = "nav_search_button",
-                    onClick = onSearchClick,
+                    onClick = {
+                        tappedIndex = 1
+                        tapPulseKey++
+                        onSearchClick()
+                    },
                     modifier = Modifier.weight(1f)
                 ) { tint ->
                     SolarOutlineIcon(
@@ -182,8 +204,9 @@ fun FloatingLiquidGlassBottomBar(
                     )
                 }
 
-                // 2: Glowing Purple-Blue Gradient Center Action Orb (Gemini-style)
-                val orbActive = selectedIndex == 2
+                // 2: Glowing Purple-Blue Gradient Center Action Orb
+                val orbActive = activeOverlay == ToolOverlay.QUICK_ACTIONS ||
+                    activeOverlay == ToolOverlay.BROWSER_MENU
                 val orbScale by animateFloatAsState(
                     targetValue = if (orbActive) 1.09f else 1f,
                     animationSpec = liquidGlassSpring(),
@@ -199,7 +222,10 @@ fun FloatingLiquidGlassBottomBar(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = ripple(bounded = false, radius = 28.dp),
                             role = Role.Button,
-                            onClick = onCenterActionClick
+                            onClick = {
+                                tappedIndex = -1
+                                onCenterActionClick()
+                            }
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -220,9 +246,9 @@ fun FloatingLiquidGlassBottomBar(
                             .background(
                                 Brush.linearGradient(
                                     colors = listOf(
-                                        Color(0xFF9333EA), // Luminous Violet
-                                        Color(0xFF6366F1), // Electric Indigo
-                                        Color(0xFF38BDF8)  // Cyan-Blue Glow
+                                        Color(0xFF9333EA),
+                                        Color(0xFF6366F1),
+                                        Color(0xFF38BDF8)
                                     )
                                 )
                             )
@@ -242,12 +268,16 @@ fun FloatingLiquidGlassBottomBar(
                     }
                 }
 
-                // 3: Tabs with live badge count (1.5dp curved squircle)
+                // 3: Tabs with live badge count
                 BottomBarSlot(
-                    selected = selectedIndex == 3,
+                    selected = showPill && activePillIndex == 3,
                     contentDesc = "${stringResource(R.string.cd_nav_tabs)} ($openTabsCount)",
                     tag = "nav_tabs_button",
-                    onClick = onTabsClick,
+                    onClick = {
+                        tappedIndex = 3
+                        tapPulseKey++
+                        onTabsClick()
+                    },
                     modifier = Modifier.weight(1f)
                 ) { tint ->
                     Box(
@@ -268,12 +298,16 @@ fun FloatingLiquidGlassBottomBar(
                     }
                 }
 
-                // 4: Apps (2x2 Solar squircle grid)
+                // 4: Apps
                 BottomBarSlot(
-                    selected = selectedIndex == 4,
+                    selected = showPill && activePillIndex == 4,
                     contentDesc = stringResource(R.string.cd_nav_tools),
                     tag = "nav_tools_button",
-                    onClick = onToolsClick,
+                    onClick = {
+                        tappedIndex = 4
+                        tapPulseKey++
+                        onToolsClick()
+                    },
                     modifier = Modifier.weight(1f)
                 ) { tint ->
                     SolarOutlineIcon(
