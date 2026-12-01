@@ -33,7 +33,7 @@ data class LiquidGlassPalette(
 )
 
 /**
- * Dynamically builds the Day (milky-white crystal) or Night (true smoky 22-28% translucent iOS glass)
+ * Dynamically builds the Day (frosted crystal glass) or Night (smoky translucent iOS glass)
  * Liquid Glass palette calibrated by user Translucency (0f..1f) and Blur Intensity (0..30dp).
  */
 fun buildLiquidGlassPalette(
@@ -44,23 +44,19 @@ fun buildLiquidGlassPalette(
     val t = translucency.coerceIn(0f, 1f)
     val blur = blurRadiusDp.coerceIn(0f, 30f).dp
     return if (isDark) {
-        // True smoky iOS 26 Dark Liquid Glass:
-        // At default t = 0.26f -> body alpha ~0.24-0.28 (translucent smoky crystal, NOT heavy solid black)
-        // with crisp silver-white crystal specular borders.
-        val bodyAlpha = (0.10f + t * 0.62f).coerceIn(0.08f, 0.78f)
-        val topAlpha = (bodyAlpha + 0.08f).coerceIn(0.14f, 0.84f)
-        val bottomAlpha = (bodyAlpha + 0.04f).coerceIn(0.10f, 0.80f)
-        val innerAlpha = (bodyAlpha * 0.92f).coerceIn(0.14f, 0.66f)
+        val bodyAlpha = (0.14f + t * 0.54f).coerceIn(0.14f, 0.72f)
+        val topAlpha = (bodyAlpha + 0.08f).coerceIn(0.20f, 0.78f)
+        val bottomAlpha = (bodyAlpha + 0.04f).coerceIn(0.16f, 0.75f)
+        val innerAlpha = (bodyAlpha * 0.85f).coerceIn(0.16f, 0.60f)
         LiquidGlassPalette(
             isDark = true,
-            glassTopSheen = Color(0xFF1F2A3F).copy(alpha = topAlpha),
+            glassTopSheen = Color(0xFF23304A).copy(alpha = topAlpha),
             glassBody = Color(0xFF111827).copy(alpha = bodyAlpha),
             glassBottomAmbient = Color(0xFF0A101E).copy(alpha = bottomAlpha),
-            // Crisp silver-white crystal borders
-            rimTopLeftHighlight = Color(0xB8F8FAFC),
-            rimMidEdge = Color(0x52E2E8F0),
-            rimBottomRightFade = Color(0x28CBD5E1),
-            ambientShadow = Color(0x45000000),
+            rimTopLeftHighlight = Color(0xC2F8FAFC),
+            rimMidEdge = Color(0x5CE2E8F0),
+            rimBottomRightFade = Color(0x2ECBD5E1),
+            ambientShadow = Color(0x4A000000),
             activeCapsuleFill = Color(0xFFF8FAFC),
             activeCapsuleContent = Color(0xFF090C16),
             inactiveIconTint = Color(0xFFFFFFFF),
@@ -71,21 +67,20 @@ fun buildLiquidGlassPalette(
             blurRadiusDp = blur
         )
     } else {
-        // Milky-white translucent crystal glass in Light/Day mode:
-        // At default t = 0.26f -> luminous ~0.68-0.78 milky frost; smoothly responds across 0..100%.
-        val bodyAlpha = (0.48f + t * 0.44f).coerceIn(0.36f, 0.92f)
-        val topAlpha = (bodyAlpha + 0.14f).coerceIn(0.50f, 0.96f)
-        val bottomAlpha = (bodyAlpha - 0.06f).coerceIn(0.32f, 0.88f)
-        val innerAlpha = (0.64f + t * 0.26f).coerceIn(0.55f, 0.92f)
+        // Balanced frosted crystal glass in Light/Day mode without heavy opaque white cover
+        val bodyAlpha = (0.34f + t * 0.42f).coerceIn(0.32f, 0.78f)
+        val topAlpha = (bodyAlpha + 0.12f).coerceIn(0.42f, 0.86f)
+        val bottomAlpha = (bodyAlpha - 0.04f).coerceIn(0.28f, 0.74f)
+        val innerAlpha = (0.42f + t * 0.34f).coerceIn(0.38f, 0.78f)
         LiquidGlassPalette(
             isDark = false,
             glassTopSheen = Color(0xFFFFFFFF).copy(alpha = topAlpha),
             glassBody = Color(0xFFF8FAFC).copy(alpha = bodyAlpha),
             glassBottomAmbient = Color(0xFFE8F0FA).copy(alpha = bottomAlpha),
             rimTopLeftHighlight = Color(0xFAFFFFFF),
-            rimMidEdge = Color(0x88FFFFFF),
-            rimBottomRightFade = Color(0x2E0F172A),
-            ambientShadow = Color(0x1E0F172A),
+            rimMidEdge = Color(0x99FFFFFF),
+            rimBottomRightFade = Color(0x330F172A),
+            ambientShadow = Color(0x220F172A),
             activeCapsuleFill = Color(0xFF0F172A),
             activeCapsuleContent = Color(0xFFFFFFFF),
             inactiveIconTint = Color(0xFF1E293B),
