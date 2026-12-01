@@ -40,3 +40,4 @@ jobs:
           git add -A
           git diff-index --quiet HEAD || git commit -m "Extract beesurf.zip contents"
           git push
+
