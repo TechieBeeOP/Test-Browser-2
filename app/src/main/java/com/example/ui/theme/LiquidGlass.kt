@@ -55,9 +55,9 @@ fun Modifier.backdropBlur(radiusDp: Dp): Modifier = this.graphicsLayer {
 }
 
 /**
- * Unified Apple iOS 26 + Material 3 "Liquid Glass" Surface Modifier:
- * Applies consistent frosted blur, calibrated translucent luminance,
- * specular rim border, and top-edge highlight across all glass surfaces.
+ * Unified Apple iOS 26 + Material 3 "Liquid Glass" Backdrop Modifier:
+ * Applies frosted blur, calibrated translucent luminance, specular rim border,
+ * and top-edge highlight. Intended for glass backdrop layers rather than text/icon children.
  */
 fun Modifier.liquidGlass(
     shape: Shape = RoundedCornerShape(24.dp),
@@ -68,9 +68,9 @@ fun Modifier.liquidGlass(
 ): Modifier = composed {
     val palette = paletteOverride ?: LocalLiquidGlassPalette.current
     val effectiveBlurDp = if (palette.blurRadiusDp > 0.dp) {
-        palette.blurRadiusDp.coerceIn(12.dp, 28.dp)
+        palette.blurRadiusDp.coerceIn(10.dp, 24.dp)
     } else {
-        18.dp
+        14.dp
     }
 
     val safeAlpha = alphaMultiplier.coerceIn(0.2f, 1.25f)
@@ -79,13 +79,13 @@ fun Modifier.liquidGlass(
     val baseBottom = tintOverride ?: palette.glassBottomAmbient
 
     val topSheen = baseTop.copy(
-        alpha = (baseTop.alpha * safeAlpha).coerceIn(if (palette.isDark) 0.18f else 0.36f, 0.92f)
+        alpha = (baseTop.alpha * safeAlpha).coerceIn(if (palette.isDark) 0.24f else 0.52f, 0.94f)
     )
     val midBody = baseMid.copy(
-        alpha = (baseMid.alpha * safeAlpha).coerceIn(if (palette.isDark) 0.24f else 0.44f, 0.94f)
+        alpha = (baseMid.alpha * safeAlpha).coerceIn(if (palette.isDark) 0.30f else 0.60f, 0.96f)
     )
     val bottomAmbient = baseBottom.copy(
-        alpha = (baseBottom.alpha * safeAlpha).coerceIn(if (palette.isDark) 0.30f else 0.50f, 0.96f)
+        alpha = (baseBottom.alpha * safeAlpha).coerceIn(if (palette.isDark) 0.36f else 0.66f, 0.98f)
     )
 
     val luminanceBrush = Brush.verticalGradient(
@@ -106,7 +106,7 @@ fun Modifier.liquidGlass(
         end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
     )
 
-    val frostFactor = (effectiveBlurDp.value / 28f).coerceIn(0f, 1f)
+    val frostFactor = (effectiveBlurDp.value / 24f).coerceIn(0f, 1f)
 
     this
         .shadow(
@@ -129,9 +129,9 @@ fun Modifier.liquidGlass(
         .background(brush = luminanceBrush, shape = shape)
         .drawBehind {
             val causticTopAlpha = if (palette.isDark) {
-                (0.16f + frostFactor * 0.14f).coerceIn(0.14f, 0.32f)
+                (0.14f + frostFactor * 0.10f).coerceIn(0.12f, 0.26f)
             } else {
-                (0.34f + frostFactor * 0.22f).coerceIn(0.30f, 0.58f)
+                (0.26f + frostFactor * 0.14f).coerceIn(0.22f, 0.42f)
             }
             drawRect(
                 brush = Brush.verticalGradient(
@@ -140,7 +140,7 @@ fun Modifier.liquidGlass(
                         Color.Transparent
                     ),
                     startY = 0f,
-                    endY = (size.height * 0.32f).coerceAtLeast(1f)
+                    endY = (size.height * 0.28f).coerceAtLeast(1f)
                 )
             )
         }
@@ -158,17 +158,26 @@ fun LiquidGlassSurface(
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit
 ) {
-    Box(
-        modifier = modifier.liquidGlass(
-            shape = shape,
-            elevation = elevation,
-            tintOverride = tintOverride,
-            alphaMultiplier = alphaMultiplier,
-            paletteOverride = paletteOverride
-        ),
-        contentAlignment = contentAlignment,
-        content = content
-    )
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .liquidGlass(
+                    shape = shape,
+                    elevation = elevation,
+                    tintOverride = tintOverride,
+                    alphaMultiplier = alphaMultiplier,
+                    paletteOverride = paletteOverride
+                )
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(shape),
+            contentAlignment = contentAlignment,
+            content = content
+        )
+    }
 }
 
 @Composable
@@ -183,14 +192,23 @@ fun LiquidGlassCircleButton(
     Box(
         modifier = modifier
             .size(size)
-            .liquidGlass(shape = CircleShape, elevation = 8.dp, tintOverride = tintOverride)
+            .clip(CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true),
                 role = Role.Button,
                 onClick = onClick
             ),
-        contentAlignment = Alignment.Center,
-        content = content
-    )
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .liquidGlass(shape = CircleShape, elevation = 8.dp, tintOverride = tintOverride)
+        )
+        Box(
+            contentAlignment = Alignment.Center,
+            content = content
+        )
+    }
 }
