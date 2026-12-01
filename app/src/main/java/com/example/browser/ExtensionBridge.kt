@@ -8,17 +8,26 @@ data class DetectedMediaStream(
     val id: String,
     val url: String,
     val title: String,
-    val format: String, // MP4, HLS, WEBM, AUDIO
+    val format: String, // MP4, HLS, WEBM, DASH, AUDIO
     val qualityLabel: String = "HD Stream"
 )
 
-/**
- * Chromium/Mises-style in-process Extension Bridge for Bee Surf.
- * Safely injects CSS/JS content scripts for built-in and dynamically installed extensions
- * plus an EIP-1193 window.ethereum provider without any dynamic native/DEX code loading.
- */
 object ExtensionBridge {
     const val JS_BRIDGE_NAME = "BeeSurfBridge"
+
+    private val junkUrlPatterns = listOf(
+        "/ads", "/ad_", "adserver", "doubleclick", "googlesyndication", "googletagmanager",
+        "analytics", "beacon", "pixel", "telemetry", "preroll", "midroll", "postroll",
+        "vast", "vpaid", "preview", "teaser", "thumb", "poster", "sprite", "blank.mp4",
+        "empty.mp4", "spinner", "loading"
+    )
+
+    fun isLikelyJunkMediaUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        if (!lower.startsWith("https://") && !lower.startsWith("http://")) return true
+        if (lower.startsWith("blob:") || lower.startsWith("data:")) return true
+        return junkUrlPatterns.any { pattern -> lower.contains(pattern) }
+    }
 
     fun buildDarkReaderInjectJs(brightness: Float = 1.0f, contrast: Float = 0.94f): String {
         val b = brightness.coerceIn(0.6f, 1.4f)
@@ -76,19 +85,44 @@ object ExtensionBridge {
 
     const val VIDEO_DOM_SCAN_JS = """
         (function() {
-            var found = [];
+            var junk = ['doubleclick','googlesyndication','adserver','preroll','midroll','postroll','vast','vpaid','preview','teaser','thumb','blank.mp4','empty.mp4'];
+            function isCleanUrl(u) {
+                if (!u || typeof u !== 'string') return false;
+                var low = u.toLowerCase();
+                if (low.indexOf('http://') !== 0 && low.indexOf('https://') !== 0) return false;
+                for (var i = 0; i < junk.length; i++) {
+                    if (low.indexOf(junk[i]) !== -1) return false;
+                }
+                return true;
+            }
+            var candidates = [];
             document.querySelectorAll('video').forEach(function(v) {
-                if (v.currentSrc) found.push(v.currentSrc);
-                if (v.src) found.push(v.src);
+                var rect = v.getBoundingClientRect ? v.getBoundingClientRect() : { width: 0, height: 0 };
+                var area = (rect.width || 0) * (rect.height || 0);
+                var dur = isFinite(v.duration) ? v.duration : 0;
+                var srcs = [];
+                if (v.currentSrc) srcs.push(v.currentSrc);
+                if (v.src) srcs.push(v.src);
                 v.querySelectorAll('source').forEach(function(s) {
-                    if (s.src) found.push(s.src);
+                    if (s.src) srcs.push(s.src);
+                });
+                srcs.forEach(function(s) {
+                    if (isCleanUrl(s)) {
+                        candidates.push({ url: s, area: area, dur: dur, isVideo: true });
+                    }
                 });
             });
-            document.querySelectorAll('audio').forEach(function(a) {
-                if (a.currentSrc) found.push(a.currentSrc);
-                if (a.src) found.push(a.src);
+            candidates.sort(function(a, b) {
+                return (b.dur - a.dur) || (b.area - a.area);
             });
-            var unique = Array.from(new Set(found.filter(function(u) { return u && u.indexOf('http') === 0; })));
+            var ordered = candidates.map(function(c) { return c.url; });
+            if (ordered.length === 0) {
+                document.querySelectorAll('audio').forEach(function(a) {
+                    var s = a.currentSrc || a.src;
+                    if (isCleanUrl(s)) ordered.push(s);
+                });
+            }
+            var unique = Array.from(new Set(ordered)).slice(0, 8);
             if (window.$JS_BRIDGE_NAME && unique.length > 0) {
                 window.$JS_BRIDGE_NAME.onDomMediaFound(JSON.stringify(unique), document.title || 'Page Media');
             }
@@ -126,7 +160,6 @@ object ExtensionBridge {
             )
         }
 
-        // Inject custom JS content scripts for Tampermonkey AND any user-installed / imported extension
         extensions
             .filter { it.isInstalled && it.isEnabled && it.customScript.isNotBlank() }
             .forEach { ext ->
@@ -146,13 +179,15 @@ object ExtensionBridge {
     }
 
     fun detectMediaFormatFromUrl(url: String): Pair<String, String>? {
+        if (isLikelyJunkMediaUrl(url)) return null
         val lower = url.lowercase().substringBefore('?')
         return when {
-            lower.endsWith(".mp4") -> "MP4" to "1080p MP4"
-            lower.endsWith(".m3u8") -> "HLS" to "Adaptive HLS"
-            lower.endsWith(".webm") -> "WEBM" to "WebM Video"
-            lower.endsWith(".mpd") -> "DASH" to "MPEG-DASH"
-            lower.endsWith(".mp3") || lower.endsWith(".m4a") -> "AUDIO" to "Audio Stream"
+            lower.endsWith(".mp4") -> "MP4" to "Direct Video File"
+            lower.endsWith(".webm") -> "WEBM" to "Direct WebM Video"
+            lower.endsWith(".mkv") -> "MKV" to "Direct MKV Video"
+            lower.endsWith(".m3u8") -> "HLS" to "HLS Playlist Stream"
+            lower.endsWith(".mpd") -> "DASH" to "MPEG-DASH Stream"
+            lower.endsWith(".mp3") || lower.endsWith(".m4a") -> "AUDIO" to "Audio File"
             else -> null
         }
     }
@@ -176,7 +211,9 @@ class BeeSurfJsBridge(
             val urls = buildList {
                 for (i in 0 until arr.length()) {
                     val u = arr.optString(i)
-                    if (u.startsWith("http")) add(u)
+                    if (!ExtensionBridge.isLikelyJunkMediaUrl(u)) {
+                        add(u)
+                    }
                 }
             }
             if (urls.isNotEmpty()) {
