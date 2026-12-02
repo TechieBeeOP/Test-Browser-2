@@ -402,46 +402,51 @@ fun BrowserScreen(
                                 Spacer(Modifier.width(7.dp))
 
                                 Box(modifier = Modifier.weight(1f)) {
-                                    BasicTextField(
-                                        value = if (isEditingUrl) urlInput else domainHost,
-                                        onValueChange = { if (isEditingUrl) urlInput = it },
-                                        singleLine = true,
-                                        // Bug fix: when not editing, keyboard must never open.
-                                        // readOnly=true blocks keyboard but keeps text visible.
-                                        readOnly = !isEditingUrl,
-                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                            fontFamily = MonoFontFamily,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        ),
-                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                                        keyboardActions = KeyboardActions(
-                                            onGo = {
-                                                focusManager.clearFocus(force = true)
-                                                isEditingUrl = false
-                                                if (urlInput.isNotBlank()) {
-                                                    onNavigateUrl(urlInput)
-                                                }
-                                            }
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .focusRequester(urlFocusRequester)
-                                            .onFocusChanged { state ->
-                                                // Bug fix: only accept focus when user explicitly
-                                                // tapped the bar (isEditingUrl already set true).
-                                                // Reject accidental focus from WebView interactions.
-                                                if (state.isFocused && !isEditingUrl) {
+                                    if (isEditingUrl) {
+                                        // TextField only enters composition when user deliberately
+                                        // tapped the address bar. This is the ONLY reliable fix —
+                                        // readOnly/onFocusChanged cannot stop Android from routing
+                                        // WebView input field taps to a persistent BasicTextField.
+                                        BasicTextField(
+                                            value = urlInput,
+                                            onValueChange = { urlInput = it },
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                                fontFamily = MonoFontFamily,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            ),
+                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                                            keyboardActions = KeyboardActions(
+                                                onGo = {
                                                     focusManager.clearFocus(force = true)
-                                                    return@onFocusChanged
+                                                    isEditingUrl = false
+                                                    if (urlInput.isNotBlank()) {
+                                                        onNavigateUrl(urlInput)
+                                                    }
                                                 }
-                                                isEditingUrl = state.isFocused
-                                                if (state.isFocused) {
-                                                    urlInput = tab.url
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .focusRequester(urlFocusRequester)
+                                                .onFocusChanged { state ->
+                                                    if (!state.isFocused) isEditingUrl = false
                                                 }
-                                            }
-                                            .testTag("browser_url_input")
-                                    )
+                                                .testTag("browser_url_input")
+                                        )
+                                    } else {
+                                        // Not editing — plain non-focusable Text, no keyboard ever
+                                        Text(
+                                            text = domainHost,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontFamily = MonoFontFamily
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
                                 }
 
                                 if (desktopModeEnabled && !isEditingUrl) {
