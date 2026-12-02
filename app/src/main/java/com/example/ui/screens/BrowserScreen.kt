@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -109,11 +111,11 @@ fun BrowserScreen(
 ) {
     val palette = LocalLiquidGlassPalette.current
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val urlFocusRequester = remember { FocusRequester() }
     var isEditingUrl by remember { mutableStateOf(false) }
     var urlInput by remember(tab.id, tab.url) { mutableStateOf(tab.url) }
-    // Ref so WebView's setOnTouchListener (Android View layer) always sees latest value
-    val isEditingUrlRef = remember { androidx.compose.runtime.mutableStateOf(false) }
+    val isEditingUrlRef = remember { mutableStateOf(false) }
 
     val domainHost = remember(tab.url) {
         runCatching { Uri.parse(tab.url).host?.removePrefix("www.") }.getOrNull()
@@ -124,7 +126,20 @@ fun BrowserScreen(
         if (focusSearchSignal > 0) {
             onExpandTopBar()
             isEditingUrl = true
-            runCatching { urlFocusRequester.requestFocus() }
+            isEditingUrlRef.value = true
+        }
+    }
+
+    LaunchedEffect(isEditingUrl) {
+        isEditingUrlRef.value = isEditingUrl
+        if (isEditingUrl) {
+            runCatching {
+                urlFocusRequester.requestFocus()
+                keyboardController?.show()
+            }
+        } else {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
         }
     }
 
@@ -132,10 +147,6 @@ fun BrowserScreen(
         if (!isEditingUrl) {
             urlInput = tab.url
         }
-    }
-    // Keep ref in sync so WebView touch handler sees current state
-    LaunchedEffect(isEditingUrl) {
-        isEditingUrlRef.value = isEditingUrl
     }
 
     val topBarHeight by animateDpAsState(
@@ -150,9 +161,7 @@ fun BrowserScreen(
     )
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            // Removed opaque background — HomeBackdrop behind shows through glass top bar
+        modifier = modifier.fillMaxSize()
     ) {
         // WebView container
         Box(
@@ -172,8 +181,9 @@ fun BrowserScreen(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
-                        isClickable = false
-                        isFocusable = false
+                        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+                        isFocusable = true
+                        isFocusableInTouchMode = true
                     }
                 },
                 update = { container ->
@@ -185,16 +195,24 @@ fun BrowserScreen(
                     )
                     wv.isFocusable = true
                     wv.isFocusableInTouchMode = true
-                    // Bug fix: when user taps WebView, clear URL bar focus so
-                    // keyboard doesn't re-open on the address bar accidentally.
-                    wv.setOnTouchListener { v, event ->
-                        if (isEditingUrlRef.value) {
-                            isEditingUrl = false
-                            isEditingUrlRef.value = false
-                            focusManager.clearFocus(force = true)
+                    wv.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+
+                    wv.setOnTouchListener { view, event ->
+                        if (event.action == MotionEvent.ACTION_DOWN) {
+                            if (isEditingUrlRef.value) {
+                                isEditingUrl = false
+                                isEditingUrlRef.value = false
+                                focusManager.clearFocus(force = true)
+                                keyboardController?.hide()
+                            }
+                            if (!view.hasFocus()) {
+                                view.requestFocus()
+                                view.requestFocusFromTouch()
+                            }
                         }
-                        v.onTouchEvent(event)
+                        false
                     }
+
                     if (container.childCount == 0 || container.getChildAt(0) !== wv) {
                         (wv.parent as? ViewGroup)?.removeView(wv)
                         container.removeAllViews()
@@ -210,7 +228,7 @@ fun BrowserScreen(
             )
         }
 
-        // Non-interactive bottom fade scrim — palette-aware so dark/light both look right
+        // Non-interactive bottom fade scrim
         val scrimColor = if (palette.isDark)
             Color(0xFF070A12).copy(alpha = 0.52f)
         else
@@ -247,8 +265,10 @@ fun BrowserScreen(
                 AnimatedVisibility(visible = !isCondensed || isEditingUrl) {
                     LiquidGlassCircleButton(
                         onClick = {
-                            focusManager.clearFocus()
                             isEditingUrl = false
+                            isEditingUrlRef.value = false
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
                             onProfileClick()
                         },
                         size = 48.dp,
@@ -283,11 +303,9 @@ fun BrowserScreen(
                             if (isCondensed && !isEditingUrl) {
                                 onExpandTopBar()
                             }
-                            // Bug fix: explicitly set editing mode so TextField
-                            // accepts focus + keyboard only on deliberate user tap.
-                            isEditingUrl = true
                             urlInput = tab.url
-                            runCatching { urlFocusRequester.requestFocus() }
+                            isEditingUrl = true
+                            isEditingUrlRef.value = true
                         },
                     shape = RoundedCornerShape(26.dp),
                     elevation = 12.dp
@@ -403,10 +421,6 @@ fun BrowserScreen(
 
                                 Box(modifier = Modifier.weight(1f)) {
                                     if (isEditingUrl) {
-                                        // TextField only enters composition when user deliberately
-                                        // tapped the address bar. This is the ONLY reliable fix —
-                                        // readOnly/onFocusChanged cannot stop Android from routing
-                                        // WebView input field taps to a persistent BasicTextField.
                                         BasicTextField(
                                             value = urlInput,
                                             onValueChange = { urlInput = it },
@@ -419,10 +433,14 @@ fun BrowserScreen(
                                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                                             keyboardActions = KeyboardActions(
                                                 onGo = {
-                                                    focusManager.clearFocus(force = true)
+                                                    val target = urlInput
                                                     isEditingUrl = false
-                                                    if (urlInput.isNotBlank()) {
-                                                        onNavigateUrl(urlInput)
+                                                    isEditingUrlRef.value = false
+                                                    focusManager.clearFocus(force = true)
+                                                    keyboardController?.hide()
+                                                    webViewPool.get(tab.id)?.requestFocus()
+                                                    if (target.isNotBlank()) {
+                                                        onNavigateUrl(target)
                                                     }
                                                 }
                                             ),
@@ -430,12 +448,15 @@ fun BrowserScreen(
                                                 .fillMaxWidth()
                                                 .focusRequester(urlFocusRequester)
                                                 .onFocusChanged { state ->
-                                                    if (!state.isFocused) isEditingUrl = false
+                                                    if (!state.isFocused && isEditingUrl) {
+                                                        isEditingUrl = false
+                                                        isEditingUrlRef.value = false
+                                                        keyboardController?.hide()
+                                                    }
                                                 }
                                                 .testTag("browser_url_input")
                                         )
                                     } else {
-                                        // Not editing — plain non-focusable Text, no keyboard ever
                                         Text(
                                             text = domainHost,
                                             style = MaterialTheme.typography.bodyMedium.copy(
@@ -443,7 +464,7 @@ fun BrowserScreen(
                                             ),
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
-                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                     }
@@ -504,7 +525,14 @@ fun BrowserScreen(
                                 IconButton(
                                     onClick = {
                                         if (isEditingUrl) {
-                                            urlInput = ""
+                                            if (urlInput.isNotEmpty()) {
+                                                urlInput = ""
+                                            } else {
+                                                isEditingUrl = false
+                                                isEditingUrlRef.value = false
+                                                focusManager.clearFocus(force = true)
+                                                keyboardController?.hide()
+                                            }
                                         } else {
                                             onReloadOrStop()
                                         }
