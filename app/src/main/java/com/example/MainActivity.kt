@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Bundle
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -15,20 +16,37 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,18 +58,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.browser.WebViewPool
 import com.example.data.cloud.attemptAutoSignIn
+import com.example.data.local.ExtensionEntity
 import com.example.ui.components.BrowserMenuSheetCard
 import com.example.ui.components.ExtensionsPopoverCard
 import com.example.ui.components.FloatingLiquidGlassBottomBar
@@ -81,6 +106,9 @@ import com.example.viewmodel.ToolOverlay
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import java.net.URLEncoder
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoView
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -130,6 +158,148 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+private fun GeckoExtensionPopupCard(
+    extension: ExtensionEntity,
+    onRunOnActiveTab: (ExtensionEntity) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val runtime = remember(context) { WebViewPool.getOrCreateRuntime(context) }
+    val popupSession = remember(extension.id) { GeckoSession() }
+
+    DisposableEffect(extension.id) {
+        popupSession.open(runtime)
+        val htmlPayload = extension.popupHtml.ifBlank {
+            """
+            <!DOCTYPE html>
+            <html>
+            <body style="background:#0B1020;color:#F8FAFC;font-family:sans-serif;padding:16px;">
+              <h3>${extension.name}</h3>
+              <p>${extension.description}</p>
+            </body>
+            </html>
+            """.trimIndent()
+        }
+        val dataUri = "data:text/html;charset=utf-8," + URLEncoder.encode(htmlPayload, "UTF-8")
+        popupSession.loadUri(dataUri)
+
+        onDispose {
+            runCatching { popupSession.close() }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.TopEnd
+    ) {
+        Surface(
+            modifier = Modifier
+                .padding(top = 74.dp, start = 24.dp, end = 16.dp)
+                .width(356.dp)
+                .height(340.dp)
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFF0B1020),
+            tonalElevation = 10.dp,
+            shadowElevation = 16.dp
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF121A2E))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Extension,
+                            contentDescription = null,
+                            tint = Color(0xFF38BDF8),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = extension.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "v${extension.version} • Extension Popup",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF94A3B8),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Inject",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFF38BDF8),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onRunOnActiveTab(extension) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close extension popup",
+                                tint = Color(0xFFCBD5E1),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
+                AndroidView(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    factory = { ctx ->
+                        GeckoView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            setSession(popupSession)
+                        }
+                    },
+                    update = { geckoView ->
+                        geckoView.setSession(popupSession)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun BeeSurfRootApp(
     browserVm: BrowserViewModel,
     resolvedDarkMode: Boolean
@@ -161,6 +331,7 @@ fun BeeSurfRootApp(
     val connectedDapps by browserVm.connectedDapps.collectAsStateWithLifecycle()
     val pendingDappHost by browserVm.pendingDappRequest.collectAsStateWithLifecycle()
     val detectedCwsListing by browserVm.detectedCwsListing.collectAsStateWithLifecycle()
+    val activeExtensionPopup by browserVm.activeExtensionPopup.collectAsStateWithLifecycle()
     val isWalletUnlocked by browserVm.isWalletUnlocked.collectAsStateWithLifecycle()
     val castDevices by browserVm.castDevices.collectAsStateWithLifecycle()
     val isCastScanning by browserVm.isCastScanning.collectAsStateWithLifecycle()
@@ -288,9 +459,14 @@ fun BeeSurfRootApp(
     }
     val webViewCallbacks = remember(browserVm) { browserVm.webViewCallbacks() }
 
-    BackHandler(enabled = activeOverlay != ToolOverlay.NONE || destination != MainDestination.HOME) {
+    BackHandler(
+        enabled = activeExtensionPopup != null ||
+            activeOverlay != ToolOverlay.NONE ||
+            destination != MainDestination.HOME
+    ) {
         dismissFocusAndKeyboard()
         when {
+            activeExtensionPopup != null -> browserVm.closeExtensionPopupWindow()
             activeOverlay != ToolOverlay.NONE -> browserVm.dismissOverlay()
             destination == MainDestination.BROWSER -> {
                 if (!browserVm.goBackActiveTab()) {
@@ -495,11 +671,18 @@ fun BeeSurfRootApp(
                 onApproveDapp = { browserVm.approvePendingDapp() },
                 onRejectDapp = { browserVm.rejectPendingDapp() },
                 onToggleDapp = { browserVm.toggleDappConnection(it) },
-                onOpenFullWallet = { browserVm.openOverlay(ToolOverlay.WALLET) },
+                onOpenFullWallet = {
+                    extensions.firstOrNull { it.isInstalled && it.isEnabled }?.let { ext ->
+                        browserVm.openExtensionPopupWindow(ext)
+                    } ?: browserVm.openOverlay(ToolOverlay.EXTENSIONS)
+                },
                 onResetBlockedCount = { browserVm.resetBlockedCounter() },
                 onUpdateDarkReader = { b, c -> browserVm.setDarkReaderCalibration(b, c) },
                 onSaveExtensionScript = { ext, script -> browserVm.updateExtensionScript(ext, script) },
-                onRunExtensionNow = { ext -> browserVm.runExtensionNowOnActiveTab(ext) },
+                onRunExtensionNow = { ext ->
+                    browserVm.openExtensionPopupWindow(ext)
+                    browserVm.runExtensionNowOnActiveTab(ext)
+                },
                 onOpenManageExtensions = { browserVm.openOverlay(ToolOverlay.EXTENSIONS) },
                 onOpenChromeWebStore = { browserVm.openChromeWebStoreInDesktopMode() },
                 onDismiss = { browserVm.dismissOverlay() }
@@ -778,6 +961,23 @@ fun BeeSurfRootApp(
                 )
 
                 else -> Unit
+            }
+        }
+
+        AnimatedVisibility(
+            visible = activeExtensionPopup != null,
+            enter = fadeIn(liquidGlassSpring()),
+            exit = fadeOut(liquidGlassSpring()),
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(32f)
+        ) {
+            activeExtensionPopup?.let { ext ->
+                GeckoExtensionPopupCard(
+                    extension = ext,
+                    onRunOnActiveTab = { browserVm.runExtensionNowOnActiveTab(it) },
+                    onDismiss = { browserVm.closeExtensionPopupWindow() }
+                )
             }
         }
 
