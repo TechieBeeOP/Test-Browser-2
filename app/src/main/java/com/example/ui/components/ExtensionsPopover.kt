@@ -105,7 +105,8 @@ fun ExtensionsPopoverCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 480.dp)
-                .heightIn(max = 560.dp),
+                .heightIn(max = 560.dp)
+                .background(Color(0xFF101522), RoundedCornerShape(30.dp)),
             shape = RoundedCornerShape(30.dp),
             elevation = 18.dp
         ) {
@@ -166,6 +167,7 @@ private fun ExtensionsPopoverListView(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .background(Color(0xFF101522))
             .padding(horizontal = 18.dp, vertical = 16.dp)
     ) {
         Row(
@@ -243,7 +245,7 @@ private fun ExtensionsPopoverListView(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .background(palette.cardInnerSurface)
+                            .background(Color(0xFF1A2234))
                             .testTag("popover_ext_${ext.id}")
                             .clickable { onSelectExtension(ext) }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -285,7 +287,7 @@ private fun ExtensionsPopoverListView(
                                 }
                             }
                             Text(
-                                text = if (ext.isEnabled) "Active • Tap for popup UI" else "Paused • Tap to configure",
+                                text = if (ext.isEnabled) "Active • Tap for wallet/popup" else "Paused • Tap to open",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1
@@ -361,6 +363,7 @@ private fun ExtensionInteractivePopupView(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .background(Color(0xFF101522))
             .padding(horizontal = 18.dp, vertical = 16.dp)
     ) {
         Row(
@@ -405,23 +408,26 @@ private fun ExtensionInteractivePopupView(
 
         Spacer(Modifier.height(12.dp))
 
-        val isMetaMask = ext.id == "ext_metamask" || ext.name.contains("metamask", ignoreCase = true)
+        val isWalletExtension = ext.id == "ext_metamask" ||
+            ext.name.contains("metamask", ignoreCase = true) ||
+            ext.name.contains("topnod", ignoreCase = true) ||
+            ext.id.contains("topnod", ignoreCase = true)
 
         when {
-            isMetaMask -> {
+            isWalletExtension -> {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .background(palette.cardInnerSurface)
+                            .background(Color(0xFF1A2234))
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isWalletUnlocked) "Vault Unlocked" else "Vault Locked",
+                                text = if (isWalletUnlocked) "${ext.name} • Unlocked" else "${ext.name} • Locked",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = if (isWalletUnlocked) palette.positiveAccent else MaterialTheme.colorScheme.error
                             )
@@ -467,7 +473,7 @@ private fun ExtensionInteractivePopupView(
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(
                                             if (selected) MaterialTheme.colorScheme.primary
-                                            else palette.cardInnerSurface
+                                            else Color(0xFF1A2234)
                                         )
                                         .clickable { onSelectWalletNetwork(net) }
                                         .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -509,7 +515,7 @@ private fun ExtensionInteractivePopupView(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(palette.cardInnerSurface)
+                                    .background(Color(0xFF1A2234))
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -517,7 +523,7 @@ private fun ExtensionInteractivePopupView(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(activePageHost, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                                     Text(
-                                        if (isConnected) "Connected via EIP-1193" else "Not connected to active site",
+                                        if (isConnected) "Connected via Web3 Bridge" else "Not connected to active site",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -532,7 +538,7 @@ private fun ExtensionInteractivePopupView(
                             onClick = onOpenFullWallet,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Open Full Web3 Wallet Dashboard")
+                            Text("Open ${ext.name} Wallet")
                         }
                     }
                 }
@@ -544,7 +550,7 @@ private fun ExtensionInteractivePopupView(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .background(palette.cardInnerSurface)
+                            .background(Color(0xFF1A2234))
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -598,7 +604,7 @@ private fun ExtensionInteractivePopupView(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .background(palette.cardInnerSurface)
+                            .background(Color(0xFF1A2234))
                             .padding(12.dp)
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -670,7 +676,7 @@ private fun ExtensionInteractivePopupView(
                                 .fillMaxWidth()
                                 .height(210.dp)
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(palette.cardInnerSurface)
+                                .background(Color(0xFF1A2234))
                         ) {
                             AndroidView(
                                 modifier = Modifier.fillMaxWidth().height(210.dp),
@@ -680,7 +686,7 @@ private fun ExtensionInteractivePopupView(
                                             ViewGroup.LayoutParams.MATCH_PARENT,
                                             ViewGroup.LayoutParams.MATCH_PARENT
                                         )
-                                        setBackgroundColor(AndroidColor.TRANSPARENT)
+                                        setBackgroundColor(AndroidColor.parseColor("#FF1A2234"))
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
                                         loadDataWithBaseURL(
@@ -720,7 +726,7 @@ private fun ExtensionInteractivePopupView(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(palette.cardInnerSurface)
+                                .background(Color(0xFF1A2234))
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
