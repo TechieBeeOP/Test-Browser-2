@@ -274,9 +274,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         },
         onDownloadRequested = { url, fileName, mimeType ->
             val safeUrl = url.orEmpty()
+            val safeName = fileName.orEmpty().ifBlank { "file" }
+            val safeMime = mimeType.orEmpty().ifBlank { "application/octet-stream" }
             if (safeUrl.isNotBlank()) {
-                downloadEngine.enqueue(safeUrl, fileName, mimeType)
-                showMessage("Downloading ${fileName ?: "file"}...")
+                downloadEngine.enqueue(safeUrl, safeName, safeMime)
+                showMessage("Downloading $safeName...")
             }
         },
         onDappConnectRequested = { host ->
