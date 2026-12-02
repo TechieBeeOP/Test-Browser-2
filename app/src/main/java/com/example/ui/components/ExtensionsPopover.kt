@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -64,12 +63,6 @@ import com.example.ui.theme.LiquidGlassSurface
 import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.theme.MonoFontFamily
 
-/**
- * Dynamic Floating Liquid Glass Extensions Popover:
- * - Lists ALL installed extensions dynamically (built-in 4 + any Chrome Web Store or manually imported add-ons).
- * - Tapping any extension opens its interactive popup UI right inside this floating Liquid Glass window.
- * - Bottom "Manage Extensions" button opens the full Extensions Manager screen.
- */
 @Composable
 fun ExtensionsPopoverCard(
     extensions: List<ExtensionEntity>,
@@ -370,7 +363,6 @@ private fun ExtensionInteractivePopupView(
             .fillMaxWidth()
             .padding(horizontal = 18.dp, vertical = 16.dp)
     ) {
-        // Popup Top Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -413,9 +405,10 @@ private fun ExtensionInteractivePopupView(
 
         Spacer(Modifier.height(12.dp))
 
-        when (ext.id) {
-            "ext_metamask" -> {
-                // Interactive MetaMask Popup UI: Unlock/Lock, Network Switch, Approvals & Connected dApps
+        val isMetaMask = ext.id == "ext_metamask" || ext.name.contains("metamask", ignoreCase = true)
+
+        when {
+            isMetaMask -> {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier
@@ -545,8 +538,7 @@ private fun ExtensionInteractivePopupView(
                 }
             }
 
-            "ext_adguard" -> {
-                // Interactive AdGuard Shield Popup
+            ext.id == "ext_adguard" -> {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier
@@ -593,8 +585,7 @@ private fun ExtensionInteractivePopupView(
                 }
             }
 
-            "ext_dark_reader" -> {
-                // Interactive Dark Reader Live CSS Calibration Popup
+            ext.id == "ext_dark_reader" -> {
                 var brightness by remember(prefs.darkReaderBrightness) { mutableStateOf(prefs.darkReaderBrightness) }
                 var contrast by remember(prefs.darkReaderContrast) { mutableStateOf(prefs.darkReaderContrast) }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -638,8 +629,7 @@ private fun ExtensionInteractivePopupView(
                 }
             }
 
-            "ext_tampermonkey" -> {
-                // Interactive Tampermonkey Script Runner & Inline Editor
+            ext.id == "ext_tampermonkey" -> {
                 var scriptDraft by remember(ext.id, ext.customScript) { mutableStateOf(ext.customScript) }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -670,7 +660,6 @@ private fun ExtensionInteractivePopupView(
             }
 
             else -> {
-                // Dynamic Interactive Popup for ANY Chrome Web Store or Manually Imported Extension
                 var showScriptEditor by remember { mutableStateOf(false) }
                 var customScript by remember(ext.id, ext.customScript) { mutableStateOf(ext.customScript) }
 
