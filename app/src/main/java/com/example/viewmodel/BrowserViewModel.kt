@@ -164,6 +164,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _detectedCwsListing = MutableStateFlow<ChromeWebStoreListing?>(null)
     val detectedCwsListing: StateFlow<ChromeWebStoreListing?> = _detectedCwsListing.asStateFlow()
 
+    private val _activeExtensionPopup = MutableStateFlow<ExtensionEntity?>(null)
+    val activeExtensionPopup: StateFlow<ExtensionEntity?> = _activeExtensionPopup.asStateFlow()
+
     private val _isWalletUnlocked = MutableStateFlow(true)
     val isWalletUnlocked: StateFlow<Boolean> = _isWalletUnlocked.asStateFlow()
 
@@ -247,21 +250,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         },
-        onPageFinished = { tabId, url, title, webView ->
+        onPageFinished = { tabId, url, title, _ ->
             val currentTab = _tabs.value.firstOrNull { it.id == tabId }
             if (currentTab != null && !currentTab.isIncognito && url.startsWith("http")) {
                 recordHistory(title, url)
             }
-            val p = preferences.value
-            ExtensionBridge.applyExtensionsToWebView(
-                webView = webView,
-                extensions = extensions.value,
-                walletAddress = walletAddress,
-                activeNetwork = p.walletActiveNetwork,
-                darkReaderBrightness = p.darkReaderBrightness,
-                darkReaderContrast = p.darkReaderContrast
-            )
-            ExtensionBridge.scanDomForMedia(webView)
+            reapplyExtensionsToTab(tabId)
             webViewPool.captureThumbnail(tabId)
         },
         onAdBlocked = {
@@ -362,7 +356,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
             _detectedStreams.update { it - current.id }
-            webViewPool.get(current.id)?.loadUrl(targetUrl)
+            webViewPool.getSession(current.id)?.loadUri(targetUrl)
             _destination.value = MainDestination.BROWSER
             persistNormalTab(current.id)
         }
@@ -377,6 +371,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             openUrl("https://chromewebstore.google.com/", openInNewTab = true)
             showMessage("Opened Chrome Web Store in 1280px Desktop View")
         }
+    }
+
+    fun openExtensionPopupWindow(ext: ExtensionEntity) {
+        _activeOverlay.value = ToolOverlay.NONE
+        _activeExtensionPopup.value = ext
+    }
+
+    fun closeExtensionPopupWindow() {
+        _activeExtensionPopup.value = null
     }
 
     fun createNewTab(incognito: Boolean = _tabManagerIncognitoMode.value) {
@@ -465,7 +468,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             castManager.startDiscovery()
         } else if (overlay == ToolOverlay.VIDEO_GRABBER) {
             _activeTabId.value?.let { tabId ->
-                webViewPool.get(tabId)?.let { ExtensionBridge.scanDomForMedia(it) }
+                webViewPool.getSession(tabId)?.let { session ->
+                    ExtensionBridge.scanDomForMedia(session)
+                }
             }
         }
         _activeOverlay.value = overlay
@@ -489,15 +494,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun reloadOrStopActiveTab() {
         val tab = activeTab() ?: return
-        val wv = webViewPool.get(tab.id) ?: return
-        if (tab.isLoading) wv.stopLoading() else wv.reload()
+        val session = webViewPool.getSession(tab.id) ?: return
+        if (tab.isLoading) session.stop() else session.reload()
     }
 
     fun goBackActiveTab(): Boolean {
         val tab = activeTab() ?: return false
-        val wv = webViewPool.get(tab.id) ?: return false
-        return if (wv.canGoBack()) {
-            wv.goBack()
+        val session = webViewPool.getSession(tab.id) ?: return false
+        return if (tab.canGoBack) {
+            session.goBack()
             true
         } else {
             false
@@ -506,7 +511,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun goForwardActiveTab() {
         val tab = activeTab() ?: return
-        webViewPool.get(tab.id)?.takeIf { it.canGoForward() }?.goForward()
+        if (tab.canGoForward) {
+            webViewPool.getSession(tab.id)?.goForward()
+        }
     }
 
     private fun persistNormalTab(tabId: String) {
@@ -951,6 +958,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             if (ext.sourceType != "BUILTIN" && ext.isInstalled) {
                 database.extensionDao().deleteById(ext.id)
+                if (_activeExtensionPopup.value?.id == ext.id) {
+                    _activeExtensionPopup.value = null
+                }
                 showMessage("Removed ${ext.name}")
             } else {
                 val updated = ext.copy(
@@ -990,15 +1000,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun runExtensionNowOnActiveTab(ext: ExtensionEntity) {
         val tabId = _activeTabId.value
-        val wv = tabId?.let { webViewPool.get(it) }
-        if (wv == null) {
+        val session = tabId?.let { webViewPool.getSession(it) }
+        if (session == null) {
             showMessage("Open a webpage first to run ${ext.name}")
             return
         }
         val script = ext.customScript.ifBlank {
             "console.log('[BeeSurf Extension] ${ext.name} triggered');"
         }
-        ExtensionBridge.runExtensionScriptNow(wv, script)
+        ExtensionBridge.runExtensionScriptNow(session, script)
         showMessage("Ran ${ext.name} on active tab")
     }
 
@@ -1006,15 +1016,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             val existing = extensions.value.firstOrNull { it.id == listing.extensionId }
             if (existing != null) {
-                database.extensionDao().update(existing.copy(isInstalled = true, isEnabled = true))
-                showMessage("${listing.name} is already in Extensions Popover")
+                val enabledExt = existing.copy(isInstalled = true, isEnabled = true)
+                database.extensionDao().update(enabledExt)
+                openExtensionPopupWindow(enabledExt)
                 return@launch
             }
             val defaultPopupHtml = buildDefaultExtensionPopupHtml(
                 name = listing.name,
                 version = "1.0.0",
                 source = "Chrome Web Store",
-                description = "Installed from Chrome Web Store into Bee Surf's dynamic Extension Bridge."
+                description = "Installed from Chrome Web Store into Bee Surf's GeckoView Extension Popup."
             )
             val entity = ExtensionEntity(
                 id = listing.extensionId,
@@ -1031,11 +1042,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 sourceType = "CHROME_WEB_STORE",
                 storeUrl = listing.storeUrl,
                 popupHtml = defaultPopupHtml,
-                permissionsSummary = "Active Tab • Storage • Web Store Bridge"
+                permissionsSummary = "Active Tab • Storage • Extension Popup"
             )
             database.extensionDao().upsert(entity)
             reapplyExtensionsToActiveTab()
-            showMessage("Installed ${listing.name} — ready in Extensions Popover")
+            openExtensionPopupWindow(entity)
         }
     }
 
@@ -1205,15 +1216,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
               <meta name="viewport" content="width=device-width, initial-scale=1.0">
               <style>
                 body { margin:0; padding:16px; font-family:-apple-system,system-ui,sans-serif;
-                       background:transparent; color:#F8FAFC; }
-                .card { background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.16);
-                        border-radius:16px; padding:14px; }
+                       background:#0B1020; color:#F8FAFC; }
+                .card { background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.14);
+                        border-radius:14px; padding:14px; }
                 .badge { display:inline-block; padding:3px 9px; border-radius:999px; font-size:11px;
                          background:rgba(56,189,248,0.22); color:#7DD3FC; margin-bottom:8px; }
                 h3 { margin:0 0 6px 0; font-size:16px; }
                 p { margin:0 0 12px 0; font-size:12px; color:#CBD5E1; line-height:1.45; }
                 .row { display:flex; gap:8px; }
-                button { flex:1; border:0; border-radius:12px; padding:10px; font-weight:600;
+                button { flex:1; border:0; border-radius:10px; padding:10px; font-weight:600;
                          font-size:12px; background:#38BDF8; color:#090C16; cursor:pointer; }
                 #status { margin-top:10px; font-size:11px; color:#86EFAC; }
               </style>
@@ -1224,32 +1235,37 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 <h3>$safeName</h3>
                 <p>$safeDesc</p>
                 <div class="row">
-                  <button onclick="document.getElementById('status').innerText='✓ Extension bridge pinged active tab'">
-                    Ping Active Tab
+                  <button onclick="document.getElementById('status').innerText='✓ Extension popup active'">
+                    Run Action
                   </button>
                 </div>
-                <div id="status">Status: Ready in Bee Surf sandbox</div>
+                <div id="status">Status: Ready in GeckoView Extension Popup</div>
               </div>
             </body>
             </html>
         """.trimIndent()
     }
 
-    private fun reapplyExtensionsToActiveTab() {
-        val tabId = _activeTabId.value ?: return
-        val wv = webViewPool.get(tabId) ?: return
+    private fun reapplyExtensionsToTab(tabId: String) {
+        val session = webViewPool.getSession(tabId) ?: return
         viewModelScope.launch {
             val latestExts = database.extensionDao().getAllOnce()
             val p = preferences.value
-            ExtensionBridge.applyExtensionsToWebView(
-                webView = wv,
+            ExtensionBridge.applyExtensionsToSession(
+                session = session,
                 extensions = latestExts,
                 walletAddress = walletAddress,
                 activeNetwork = p.walletActiveNetwork,
                 darkReaderBrightness = p.darkReaderBrightness,
                 darkReaderContrast = p.darkReaderContrast
             )
+            ExtensionBridge.scanDomForMedia(session)
         }
+    }
+
+    private fun reapplyExtensionsToActiveTab() {
+        val tabId = _activeTabId.value ?: return
+        reapplyExtensionsToTab(tabId)
     }
 
     fun sendToken(symbol: String, recipient: String, amount: Double) {
