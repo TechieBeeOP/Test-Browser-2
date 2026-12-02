@@ -180,7 +180,7 @@ fun BeeSurfRootApp(
     LaunchedEffect(destination, activeTabId) {
         if (destination == MainDestination.BROWSER) {
             revealBottomBarInBrowser = true
-            kotlinx.coroutines.delay(2200L)
+            kotlinx.coroutines.delay(3500L)
             revealBottomBarInBrowser = false
         } else {
             revealBottomBarInBrowser = false
@@ -383,8 +383,31 @@ fun BeeSurfRootApp(
                                 onInstallCwsExtension = { listing -> browserVm.installFromChromeWebStore(listing) }
                             )
 
-                            // Swipe detection handled inside BrowserScreen's WebView touch listener
-                            // so WebView clicks are never blocked.
+                            // Bottom-edge swipe zone — only 56dp tall at the very bottom.
+                            // WebView content above is never blocked.
+                            // Swipe UP from bottom edge → reveal bar. Swipe DOWN → hide.
+                            var dragAccumY by remember { mutableStateOf(0f) }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(56.dp)
+                                    .pointerInput(Unit) {
+                                        androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                                            onDragStart = { dragAccumY = 0f },
+                                            onVerticalDrag = { _, delta ->
+                                                dragAccumY += delta
+                                                if (dragAccumY < -30f) {
+                                                    revealBottomBarInBrowser = true
+                                                    dragAccumY = 0f
+                                                } else if (dragAccumY > 30f) {
+                                                    revealBottomBarInBrowser = false
+                                                    dragAccumY = 0f
+                                                }
+                                            }
+                                        )
+                                    }
+                            )
                         }
                     } else {
                         LaunchedEffect(Unit) {
