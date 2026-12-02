@@ -1,9 +1,6 @@
 package com.example.ui.components
 
-import android.annotation.SuppressLint
-import android.graphics.Color as AndroidColor
 import android.view.ViewGroup
-import android.webkit.WebView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +39,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,11 +56,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.toColorInt
+import com.example.browser.WebViewPool
 import com.example.data.local.BrowserPreferences
 import com.example.data.local.ExtensionEntity
 import com.example.ui.theme.LiquidGlassSurface
 import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.theme.MonoFontFamily
+import java.net.URLEncoder
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoView
 
 @Composable
 fun ExtensionsPopoverCard(
@@ -335,7 +338,6 @@ private fun ExtensionsPopoverListView(
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun ExtensionInteractivePopupView(
     ext: ExtensionEntity,
@@ -666,8 +668,23 @@ private fun ExtensionInteractivePopupView(
             }
 
             else -> {
+                val context = LocalContext.current
+                val runtime = remember(context) { WebViewPool.getOrCreateRuntime(context) }
+                val popupSession = remember(ext.id) { GeckoSession() }
                 var showScriptEditor by remember { mutableStateOf(false) }
                 var customScript by remember(ext.id, ext.customScript) { mutableStateOf(ext.customScript) }
+
+                DisposableEffect(ext.id, ext.popupHtml, showScriptEditor) {
+                    popupSession.open(runtime)
+                    if (ext.popupHtml.isNotBlank() && !showScriptEditor) {
+                        val dataUri = "data:text/html;charset=utf-8," +
+                            URLEncoder.encode(ext.popupHtml, "UTF-8")
+                        popupSession.loadUri(dataUri)
+                    }
+                    onDispose {
+                        runCatching { popupSession.close() }
+                    }
+                }
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (ext.popupHtml.isNotBlank() && !showScriptEditor) {
@@ -681,34 +698,16 @@ private fun ExtensionInteractivePopupView(
                             AndroidView(
                                 modifier = Modifier.fillMaxWidth().height(210.dp),
                                 factory = { ctx ->
-                                    WebView(ctx).apply {
+                                    GeckoView(ctx).apply {
                                         layoutParams = ViewGroup.LayoutParams(
                                             ViewGroup.LayoutParams.MATCH_PARENT,
                                             ViewGroup.LayoutParams.MATCH_PARENT
                                         )
-                                        setBackgroundColor(AndroidColor.parseColor("#FF1A2234"))
-                                        settings.javaScriptEnabled = true
-                                        settings.domStorageEnabled = true
-                                        loadDataWithBaseURL(
-                                            "https://extension.beesurf.local/",
-                                            ext.popupHtml,
-                                            "text/html",
-                                            "UTF-8",
-                                            null
-                                        )
+                                        setSession(popupSession)
                                     }
                                 },
-                                update = { wv ->
-                                    if (wv.tag != ext.id) {
-                                        wv.tag = ext.id
-                                        wv.loadDataWithBaseURL(
-                                            "https://extension.beesurf.local/",
-                                            ext.popupHtml,
-                                            "text/html",
-                                            "UTF-8",
-                                            null
-                                        )
-                                    }
+                                update = { geckoView ->
+                                    geckoView.setSession(popupSession)
                                 }
                             )
                         }
