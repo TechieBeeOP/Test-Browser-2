@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -174,9 +175,6 @@ fun BeeSurfRootApp(
         keyboardController?.hide()
     }
 
-    // Bug fix: Bottom bar was permanently hidden in browser.
-    // Now: briefly show bar when entering browser or switching tabs, then auto-hide.
-    // User can always swipe DOWN from top-96dp zone to reveal it again.
     LaunchedEffect(destination, activeTabId) {
         if (destination == MainDestination.BROWSER) {
             revealBottomBarInBrowser = true
@@ -383,9 +381,6 @@ fun BeeSurfRootApp(
                                 onInstallCwsExtension = { listing -> browserVm.installFromChromeWebStore(listing) }
                             )
 
-                            // Bottom-edge swipe zone — only 56dp tall at the very bottom.
-                            // WebView content above is never blocked.
-                            // Swipe UP from bottom edge → reveal bar. Swipe DOWN → hide.
                             var dragAccumY by remember { mutableStateOf(0f) }
                             Box(
                                 modifier = Modifier
@@ -393,7 +388,7 @@ fun BeeSurfRootApp(
                                     .fillMaxWidth()
                                     .height(56.dp)
                                     .pointerInput(Unit) {
-                                        androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                                        detectVerticalDragGestures(
                                             onDragStart = { dragAccumY = 0f },
                                             onVerticalDrag = { _, delta ->
                                                 dragAccumY += delta
