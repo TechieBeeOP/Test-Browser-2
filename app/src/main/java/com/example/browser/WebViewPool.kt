@@ -1,33 +1,18 @@
 package com.example.browser
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
 import android.net.Uri
-import android.os.Message
+import android.view.View
 import android.view.ViewGroup
-import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.core.graphics.createBitmap
-
-/**
- * Custom WebView subclass emitting vertical scroll deltas for the scroll-responsive
- * Liquid Glass Top Bar condensation animation.
- */
-class BeeSurfWebView(context: Context) : WebView(context) {
-    var onScrollDelta: ((dy: Int, scrollY: Int) -> Unit)? = null
-
-    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
-        super.onScrollChanged(l, t, oldl, oldt)
-        onScrollDelta?.invoke(t - oldt, t)
-    }
-}
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.WebRequestError
+import java.util.concurrent.ConcurrentHashMap
 
 data class ChromeWebStoreListing(
     val extensionId: String,
@@ -40,344 +25,345 @@ data class WebViewCallbacks(
     val onTitleChanged: (tabId: String, title: String) -> Unit,
     val onProgressChanged: (tabId: String, progress: Int) -> Unit,
     val onNavStateChanged: (tabId: String, canGoBack: Boolean, canGoForward: Boolean) -> Unit,
-    val onPageFinished: (tabId: String, url: String, title: String, webView: WebView) -> Unit,
+    val onPageFinished: (tabId: String, url: String, title: String, session: GeckoSession) -> Unit,
     val onAdBlocked: () -> Unit,
     val onMediaDetected: (tabId: String, stream: DetectedMediaStream) -> Unit,
-    val onDownloadRequested: (url: String, fileName: String?, mimeType: String) -> Unit,
+    val onDownloadRequested: (url: String, fileName: String?, mimeType: String?) -> Unit,
     val onDappConnectRequested: (host: String) -> Unit,
     val onChromeWebStoreDetected: (ChromeWebStoreListing?) -> Unit,
-    val onScrollDelta: (dy: Int, scrollY: Int) -> Unit,
+    val onScrollDelta: (dy: Float, scrollY: Int) -> Unit,
     val isAdBlockActive: () -> Boolean,
     val isDesktopModeActive: () -> Boolean
 )
 
-/**
- * Persistent pool of real Android WebViews keyed by tab ID.
- * Supports true Desktop View mode (Desktop Chrome User-Agent + forced 1280px desktop viewport scaling
- * + navigator desktop hints so chromewebstore.google.com & crypto dApps render full desktop UI).
- */
-class WebViewPool(private val context: Context) {
-    private val pool = LinkedHashMap<String, BeeSurfWebView>()
-    private val thumbnails = LinkedHashMap<String, Bitmap>()
+private data class TabEngineEntry(
+    val session: GeckoSession,
+    val view: GeckoView,
+    val isIncognito: Boolean,
+    var currentUrl: String,
+    var currentTitle: String,
+    var canGoBack: Boolean = false,
+    var canGoForward: Boolean = false
+)
+
+class WebViewPool(context: Context) {
+    private val appContext: Context = context.applicationContext
+    private val entries = ConcurrentHashMap<String, TabEngineEntry>()
+    private val thumbnails = ConcurrentHashMap<String, Bitmap>()
 
     companion object {
-        const val DESKTOP_USER_AGENT =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        @Volatile
+        private var sharedRuntime: GeckoRuntime? = null
 
-        fun buildDesktopViewportJs(): String = """
-            (function() {
-                try {
-                    var targetW = 1280;
-                    var deviceW = Math.max(window.innerWidth || 390, 360);
-                    var scale = Math.min(1, Math.max(0.25, deviceW / targetW)).toFixed(3);
-                    var meta = document.querySelector('meta[name="viewport"]');
-                    if (!meta) {
-                        meta = document.createElement('meta');
-                        meta.name = 'viewport';
-                        (document.head || document.documentElement).appendChild(meta);
-                    }
-                    meta.setAttribute('content', 'width=' + targetW + ', initial-scale=' + scale + ', minimum-scale=0.25, maximum-scale=5.0, user-scalable=yes');
-                    document.documentElement.style.minWidth = targetW + 'px';
-                    try {
-                        Object.defineProperty(navigator, 'platform', { get: function() { return 'Win32'; }, configurable: true });
-                        Object.defineProperty(navigator, 'maxTouchPoints', { get: function() { return 0; }, configurable: true });
-                        if (!navigator.userAgentData || navigator.userAgentData.mobile) {
-                            Object.defineProperty(navigator, 'userAgentData', {
-                                get: function() {
-                                    return {
-                                        mobile: false,
-                                        platform: 'Windows',
-                                        brands: [
-                                            { brand: 'Chromium', version: '131' },
-                                            { brand: 'Google Chrome', version: '131' }
-                                        ]
-                                    };
-                                },
-                                configurable: true
-                            });
-                        }
-                    } catch(innerErr) {}
-                } catch(e) {}
-            })();
-        """.trimIndent()
+        fun getOrCreateRuntime(context: Context): GeckoRuntime {
+            return sharedRuntime ?: synchronized(this) {
+                sharedRuntime ?: GeckoRuntime.getDefault(context.applicationContext).also {
+                    sharedRuntime = it
+                }
+            }
+        }
 
-        fun parseChromeWebStoreListing(url: String, pageTitle: String?): ChromeWebStoreListing? {
+        private val adHostKeywords = listOf(
+            "doubleclick.net",
+            "googlesyndication.com",
+            "googletagmanager.com",
+            "google-analytics.com",
+            "adservice.google.",
+            "pagead2.googlesyndication.com",
+            "ads.",
+            "adserver",
+            "taboola.com",
+            "outbrain.com",
+            "criteo.com",
+            "pubmatic.com",
+            "rubiconproject.com",
+            "scorecardresearch.com",
+            "moatads.com"
+        )
+
+        fun isAdOrTrackerUrl(url: String): Boolean {
+            val host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull().orEmpty()
+            if (host.isBlank()) return false
+            return adHostKeywords.any { keyword ->
+                host == keyword.trimEnd('.') || host.contains(keyword)
+            }
+        }
+
+        fun parseChromeWebStoreListing(url: String?, pageTitle: String?): ChromeWebStoreListing? {
+            if (url.isNullOrBlank()) return null
             val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return null
             val host = uri.host?.lowercase().orEmpty()
-            if (!host.contains("chromewebstore.google.com") && !host.contains("chrome.google.com")) return null
+            if (!host.contains("chromewebstore.google.com") && !host.contains("chrome.google.com")) {
+                return null
+            }
             val segments = uri.pathSegments.orEmpty()
-            val detailIdx = segments.indexOf("detail")
-            if (detailIdx == -1 || detailIdx + 1 >= segments.size) return null
-            val extId = segments.last().takeIf { it.length >= 16 } ?: "cws_${url.hashCode().toUInt()}"
-            val slug = if (segments.size > detailIdx + 2) segments[detailIdx + 1] else segments[detailIdx + 1]
+            val detailIdx = segments.indexOfFirst { it == "detail" }
+            val rawSlugOrId = if (detailIdx >= 0 && detailIdx + 1 < segments.size) {
+                segments[detailIdx + 1]
+            } else {
+                segments.lastOrNull { it.length >= 16 }
+            } ?: return null
+
+            val extId = rawSlugOrId.substringAfterLast('-').ifBlank { rawSlugOrId }
             val cleanTitle = pageTitle
                 ?.substringBefore(" - Chrome Web Store")
+                ?.substringBefore(" — Chrome Web Store")
                 ?.trim()
                 ?.takeIf { it.isNotBlank() && !it.equals("Chrome Web Store", ignoreCase = true) }
-                ?: slug.replace('-', ' ').split(' ')
-                    .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+                ?: rawSlugOrId.substringBefore('-').replace('_', ' ').replaceFirstChar { it.uppercase() }
+
             return ChromeWebStoreListing(
-                extensionId = "cws_$extId",
+                extensionId = "ext_cws_${extId.take(24)}",
                 name = cleanTitle.take(48),
                 storeUrl = url
             )
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     fun getOrCreate(
         tabId: String,
         initialUrl: String,
         isIncognito: Boolean,
         callbacks: WebViewCallbacks
-    ): BeeSurfWebView {
-        pool[tabId]?.let { existing ->
-            existing.onScrollDelta = callbacks.onScrollDelta
-            applyDesktopSettings(existing, callbacks.isDesktopModeActive(), reload = false)
-            return existing
+    ): GeckoView {
+        val existing = entries[tabId]
+        if (existing != null) {
+            attachDelegates(tabId, existing, callbacks)
+            if (existing.view.session !== existing.session) {
+                existing.view.setSession(existing.session)
+            }
+            return existing.view
         }
 
-        val webView = BeeSurfWebView(context).apply {
+        val runtime = getOrCreateRuntime(appContext)
+        val session = GeckoSession(
+            GeckoSession.Builder()
+                .privateBrowsing(isIncognito)
+        )
+        val geckoView = GeckoView(appContext).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            onScrollDelta = callbacks.onScrollDelta
+            setBackgroundColor(AndroidColor.TRANSPARENT)
+        }
 
-            settings.apply {
-                javaScriptEnabled = true
-                javaScriptCanOpenWindowsAutomatically = true
-                setSupportMultipleWindows(true)
-                domStorageEnabled = !isIncognito
-                databaseEnabled = !isIncognito
-                loadWithOverviewMode = true
-                useWideViewPort = true
-                builtInZoomControls = true
-                displayZoomControls = false
-                mediaPlaybackRequiresUserGesture = false
-                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                cacheMode = if (isIncognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
-                if (callbacks.isDesktopModeActive()) {
-                    userAgentString = DESKTOP_USER_AGENT
-                }
+        session.open(runtime)
+        geckoView.setSession(session)
+
+        val entry = TabEngineEntry(
+            session = session,
+            view = geckoView,
+            isIncognito = isIncognito,
+            currentUrl = initialUrl,
+            currentTitle = initialUrl
+        )
+        entries[tabId] = entry
+        attachDelegates(tabId, entry, callbacks)
+
+        if (initialUrl.isNotBlank()) {
+            session.loadUri(initialUrl)
+        }
+        return geckoView
+    }
+
+    private fun attachDelegates(
+        tabId: String,
+        entry: TabEngineEntry,
+        callbacks: WebViewCallbacks
+    ) {
+        entry.session.navigationDelegate = object : GeckoSession.NavigationDelegate {
+            override fun onLocationChange(
+                session: GeckoSession,
+                url: String?,
+                perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
+                hasUserGesture: Boolean
+            ) {
+                val safeUrl = url.orEmpty()
+                entry.currentUrl = safeUrl
+                val isSecure = safeUrl.startsWith("https://", ignoreCase = true)
+                callbacks.onUrlChanged(tabId, safeUrl, isSecure)
+                callbacks.onChromeWebStoreDetected(
+                    parseChromeWebStoreListing(safeUrl, entry.currentTitle)
+                )
             }
 
-            CookieManager.getInstance().setAcceptCookie(!isIncognito)
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, !isIncognito)
-
-            addJavascriptInterface(
-                BeeSurfJsBridge(
-                    onDappConnect = { host -> callbacks.onDappConnectRequested(host) },
-                    onDomMedia = { urls, pageTitle ->
-                        urls.forEach { mediaUrl ->
-                            val (fmt, qual) = ExtensionBridge.detectMediaFormatFromUrl(mediaUrl)
-                                ?: ("MP4" to "Embedded Video")
-                            callbacks.onMediaDetected(
-                                tabId,
-                                DetectedMediaStream(
-                                    id = "${tabId}_${mediaUrl.hashCode()}",
-                                    url = mediaUrl,
-                                    title = pageTitle,
-                                    format = fmt,
-                                    qualityLabel = qual
-                                )
-                            )
-                        }
-                    }
-                ),
-                ExtensionBridge.JS_BRIDGE_NAME
-            )
-
-            setDownloadListener { url, _, contentDisposition, mimeType, _ ->
-                val guessed = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType)
-                callbacks.onDownloadRequested(url, guessed, mimeType ?: "application/octet-stream")
+            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
+                entry.canGoBack = canGoBack
+                callbacks.onNavStateChanged(tabId, canGoBack, entry.canGoForward)
             }
 
-            webChromeClient = object : WebChromeClient() {
-                override fun onCreateWindow(
-                    view: WebView?,
-                    isDialog: Boolean,
-                    isUserGesture: Boolean,
-                    resultMsg: Message?
-                ): Boolean {
-                    val targetView = view ?: return false
-                    val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                    val dummyPopupView = WebView(context).apply {
-                        settings.javaScriptEnabled = true
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(
-                                popupView: WebView?,
-                                request: WebResourceRequest?
-                            ): Boolean {
-                                val popupUrl = request?.url?.toString()
-                                if (!popupUrl.isNullOrBlank()) {
-                                    val scheme = Uri.parse(popupUrl).scheme?.lowercase()
-                                    if (scheme == "http" || scheme == "https") {
-                                        targetView.loadUrl(popupUrl)
-                                    }
-                                }
-                                popupView?.destroy()
-                                return true
-                            }
-                        }
-                    }
-                    transport.webView = dummyPopupView
-                    resultMsg.sendToTarget()
-                    return true
-                }
-
-                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                    callbacks.onProgressChanged(tabId, newProgress)
-                }
-
-                override fun onReceivedTitle(view: WebView?, title: String?) {
-                    if (!title.isNullOrBlank()) {
-                        callbacks.onTitleChanged(tabId, title)
-                        val currentUrl = view?.url.orEmpty()
-                        callbacks.onChromeWebStoreDetected(parseChromeWebStoreListing(currentUrl, title))
-                    }
-                }
+            override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
+                entry.canGoForward = canGoForward
+                callbacks.onNavStateChanged(tabId, entry.canGoBack, canGoForward)
             }
 
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(
-                    view: WebView?,
-                    request: WebResourceRequest?
-                ): Boolean {
-                    val uri = request?.url ?: return false
-                    val scheme = uri.scheme?.lowercase()
-                    return scheme != "http" && scheme != "https"
-                }
-
-                override fun shouldInterceptRequest(
-                    view: WebView?,
-                    request: WebResourceRequest?
-                ): WebResourceResponse? {
-                    val urlStr = request?.url?.toString() ?: return null
-                    if (callbacks.isAdBlockActive() && AdBlockerFilter.isAdOrTracker(urlStr)) {
-                        callbacks.onAdBlocked()
-                        return AdBlockerFilter.emptyBlockedResponse()
-                    }
-                    ExtensionBridge.detectMediaFormatFromUrl(urlStr)?.let { (fmt, quality) ->
-                        val host = runCatching { Uri.parse(urlStr).host }.getOrNull() ?: "Stream"
-                        callbacks.onMediaDetected(
-                            tabId,
-                            DetectedMediaStream(
-                                id = "${tabId}_${urlStr.hashCode()}",
-                                url = urlStr,
-                                title = "$host media",
-                                format = fmt,
-                                qualityLabel = quality
-                            )
-                        )
-                    }
-                    return super.shouldInterceptRequest(view, request)
-                }
-
-                override fun onPageCommitVisible(view: WebView?, url: String?) {
-                    super.onPageCommitVisible(view, url)
-                    if (view != null && callbacks.isDesktopModeActive()) {
-                        view.evaluateJavascript(buildDesktopViewportJs(), null)
-                    }
-                }
-
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
-                    val finalUrl = url ?: return
-                    val finalTitle = view?.title?.takeIf { it.isNotBlank() }
-                        ?: Uri.parse(finalUrl).host
-                        ?: finalUrl
-                    if (view != null && callbacks.isDesktopModeActive()) {
-                        view.evaluateJavascript(buildDesktopViewportJs(), null)
-                    }
-                    callbacks.onUrlChanged(tabId, finalUrl, finalUrl.startsWith("https://"))
-                    callbacks.onTitleChanged(tabId, finalTitle)
-                    callbacks.onChromeWebStoreDetected(parseChromeWebStoreListing(finalUrl, finalTitle))
-                    callbacks.onNavStateChanged(
-                        tabId,
-                        view?.canGoBack() == true,
-                        view?.canGoForward() == true
+            override fun onLoadRequest(
+                session: GeckoSession,
+                request: GeckoSession.NavigationDelegate.LoadRequest
+            ): org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.AllowOrDeny>? {
+                val reqUrl = request.uri
+                if (callbacks.isAdBlockActive() && isAdOrTrackerUrl(reqUrl)) {
+                    callbacks.onAdBlocked()
+                    return org.mozilla.geckoview.GeckoResult.fromValue(
+                        org.mozilla.geckoview.AllowOrDeny.DENY
                     )
-                    if (view != null) {
-                        callbacks.onPageFinished(tabId, finalUrl, finalTitle, view)
-                    }
                 }
+                ExtensionBridge.detectMediaFormatFromUrl(reqUrl)?.let { (fmt, quality) ->
+                    val title = entry.currentTitle.ifBlank { "Media Stream" }
+                    callbacks.onMediaDetected(
+                        tabId,
+                        DetectedMediaStream(
+                            id = "stream_${reqUrl.hashCode()}",
+                            url = reqUrl,
+                            title = title,
+                            format = fmt,
+                            qualityLabel = quality
+                        )
+                    )
+                }
+                return org.mozilla.geckoview.GeckoResult.fromValue(
+                    org.mozilla.geckoview.AllowOrDeny.ALLOW
+                )
             }
 
-            if (initialUrl.isNotBlank()) {
-                loadUrl(initialUrl)
+            override fun onSubframeLoadRequest(
+                session: GeckoSession,
+                request: GeckoSession.NavigationDelegate.LoadRequest
+            ): org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.AllowOrDeny>? {
+                val reqUrl = request.uri
+                if (callbacks.isAdBlockActive() && isAdOrTrackerUrl(reqUrl)) {
+                    callbacks.onAdBlocked()
+                    return org.mozilla.geckoview.GeckoResult.fromValue(
+                        org.mozilla.geckoview.AllowOrDeny.DENY
+                    )
+                }
+                return org.mozilla.geckoview.GeckoResult.fromValue(
+                    org.mozilla.geckoview.AllowOrDeny.ALLOW
+                )
+            }
+
+            override fun onLoadError(
+                session: GeckoSession,
+                uri: String?,
+                error: WebRequestError
+            ): org.mozilla.geckoview.GeckoResult<String>? {
+                callbacks.onProgressChanged(tabId, 100)
+                return null
             }
         }
 
-        pool[tabId] = webView
-        return webView
+        entry.session.progressDelegate = object : GeckoSession.ProgressDelegate {
+            override fun onPageStart(session: GeckoSession, url: String) {
+                entry.currentUrl = url
+                callbacks.onProgressChanged(tabId, 15)
+            }
+
+            override fun onPageStop(session: GeckoSession, success: Boolean) {
+                callbacks.onProgressChanged(tabId, 100)
+                callbacks.onPageFinished(
+                    tabId,
+                    entry.currentUrl,
+                    entry.currentTitle.ifBlank { entry.currentUrl },
+                    session
+                )
+            }
+
+            override fun onProgressChange(session: GeckoSession, progress: Int) {
+                callbacks.onProgressChanged(tabId, progress.coerceIn(0, 100))
+            }
+
+            override fun onSecurityChange(
+                session: GeckoSession,
+                securityInfo: GeckoSession.ProgressDelegate.SecurityInformation
+            ) {
+                callbacks.onUrlChanged(tabId, entry.currentUrl, securityInfo.isSecure)
+            }
+        }
+
+        entry.session.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onTitleChange(session: GeckoSession, title: String?) {
+                val safeTitle = title.orEmpty()
+                entry.currentTitle = safeTitle
+                callbacks.onTitleChanged(tabId, safeTitle)
+                callbacks.onChromeWebStoreDetected(
+                    parseChromeWebStoreListing(entry.currentUrl, safeTitle)
+                )
+            }
+
+            override fun onExternalResponse(
+                session: GeckoSession,
+                response: org.mozilla.geckoview.WebResponse
+            ) {
+                val fileName = response.filename
+                    ?: Uri.parse(response.uri).lastPathSegment
+                callbacks.onDownloadRequested(
+                    response.uri,
+                    fileName,
+                    response.contentType
+                )
+            }
+        }
+
+        entry.session.scrollDelegate = object : GeckoSession.ScrollDelegate {
+            override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
+                callbacks.onScrollDelta(scrollY.toFloat(), scrollY)
+            }
+        }
     }
 
-    fun get(tabId: String): BeeSurfWebView? = pool[tabId]
+    fun get(tabId: String): GeckoView? = entries[tabId]?.view
+
+    fun getSession(tabId: String): GeckoSession? = entries[tabId]?.session
+
+    fun applyDesktopModeToAll(enabled: Boolean, activeTabId: String? = null) {
+        entries.values.forEach { entry ->
+            entry.session.settings.userAgentMode = if (enabled) {
+                GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+            } else {
+                GeckoSessionSettings.USER_AGENT_MODE_MOBILE
+            }
+        }
+        activeTabId?.let { id ->
+            entries[id]?.session?.reload()
+        }
+    }
+
+    fun captureThumbnail(tabId: String) {
+        val view = entries[tabId]?.view ?: return
+        if (view.width <= 0 || view.height <= 0) return
+        runCatching {
+            val scale = 0.35f
+            val w = (view.width * scale).toInt().coerceAtLeast(1)
+            val h = (view.height * scale).toInt().coerceAtLeast(1)
+            val bmp = createBitmap(w, h)
+            val canvas = Canvas(bmp)
+            canvas.scale(scale, scale)
+            view.draw(canvas)
+            thumbnails[tabId] = bmp
+        }
+    }
 
     fun getThumbnail(tabId: String): Bitmap? = thumbnails[tabId]
 
-    fun captureThumbnail(tabId: String) {
-        val wv = pool[tabId] ?: return
-        if (wv.width <= 0 || wv.height <= 0) return
-        runCatching {
-            val scale = 0.25f
-            val targetW = (wv.width * scale).toInt().coerceIn(120, 420)
-            val targetH = (wv.height * scale).toInt().coerceIn(160, 560)
-            val bitmap = createBitmap(targetW, targetH)
-            val canvas = Canvas(bitmap)
-            canvas.scale(targetW.toFloat() / wv.width, targetH.toFloat() / wv.height)
-            wv.draw(canvas)
-            thumbnails[tabId] = bitmap
-        }
-    }
-
-    fun applyDesktopSettings(webView: WebView, desktopMode: Boolean, reload: Boolean) {
-        val targetUa = if (desktopMode) DESKTOP_USER_AGENT else WebSettings.getDefaultUserAgent(context)
-        val uaChanged = webView.settings.userAgentString != targetUa
-        webView.settings.userAgentString = targetUa
-        webView.settings.useWideViewPort = true
-        webView.settings.loadWithOverviewMode = true
-        webView.settings.setSupportZoom(true)
-        if (desktopMode) {
-            val widthPx = webView.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
-            val initialScalePct = ((widthPx.toFloat() / 1280f) * 100f).toInt().coerceIn(25, 100)
-            webView.setInitialScale(initialScalePct)
-        } else {
-            webView.setInitialScale(0)
-        }
-        if (reload && (uaChanged || desktopMode)) {
-            webView.reload()
-        } else if (reload) {
-            webView.reload()
-        }
-    }
-
-    fun applyDesktopModeToAll(desktopMode: Boolean, activeTabId: String? = null) {
-        pool.forEach { (id, wv) ->
-            applyDesktopSettings(wv, desktopMode, reload = (id == activeTabId || activeTabId == null))
-        }
-    }
-
     fun destroyTab(tabId: String, isIncognito: Boolean) {
-        thumbnails.remove(tabId)
-        pool.remove(tabId)?.let { wv ->
-            (wv.parent as? ViewGroup)?.removeView(wv)
-            if (isIncognito) {
-                wv.clearHistory()
-                wv.clearCache(true)
-                wv.clearFormData()
-            }
-            wv.destroy()
+        thumbnails.remove(tabId)?.recycle()
+        entries.remove(tabId)?.let { entry ->
+            runCatching { entry.view.releaseSession() }
+            runCatching { entry.session.close() }
+        }
+        if (isIncognito) {
+            runCatching { getOrCreateRuntime(appContext).purgeHistory() }
         }
     }
 
     fun destroyAll() {
+        thumbnails.values.forEach { runCatching { it.recycle() } }
         thumbnails.clear()
-        pool.values.forEach { wv ->
-            (wv.parent as? ViewGroup)?.removeView(wv)
-            wv.destroy()
+        entries.values.forEach { entry ->
+            runCatching { entry.view.releaseSession() }
+            runCatching { entry.session.close() }
         }
-        pool.clear()
+        entries.clear()
     }
 }
