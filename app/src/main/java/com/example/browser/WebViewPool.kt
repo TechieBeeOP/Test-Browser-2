@@ -5,13 +5,15 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.net.Uri
-import android.view.View
 import android.view.ViewGroup
 import androidx.core.graphics.createBitmap
+import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.WebRequestError
+import org.mozilla.geckoview.WebResponse
 import java.util.concurrent.ConcurrentHashMap
 
 data class ChromeWebStoreListing(
@@ -136,10 +138,10 @@ class WebViewPool(context: Context) {
         }
 
         val runtime = getOrCreateRuntime(appContext)
-        val session = GeckoSession(
-            GeckoSession.Builder()
-                .privateBrowsing(isIncognito)
-        )
+        val settings = GeckoSession.Settings.Builder()
+            .usePrivateMode(isIncognito)
+            .build()
+        val session = GeckoSession(settings)
         val geckoView = GeckoView(appContext).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -201,13 +203,11 @@ class WebViewPool(context: Context) {
             override fun onLoadRequest(
                 session: GeckoSession,
                 request: GeckoSession.NavigationDelegate.LoadRequest
-            ): org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.AllowOrDeny>? {
+            ): GeckoResult<AllowOrDeny>? {
                 val reqUrl = request.uri
                 if (callbacks.isAdBlockActive() && isAdOrTrackerUrl(reqUrl)) {
                     callbacks.onAdBlocked()
-                    return org.mozilla.geckoview.GeckoResult.fromValue(
-                        org.mozilla.geckoview.AllowOrDeny.DENY
-                    )
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
                 }
                 ExtensionBridge.detectMediaFormatFromUrl(reqUrl)?.let { (fmt, quality) ->
                     val title = entry.currentTitle.ifBlank { "Media Stream" }
@@ -222,32 +222,26 @@ class WebViewPool(context: Context) {
                         )
                     )
                 }
-                return org.mozilla.geckoview.GeckoResult.fromValue(
-                    org.mozilla.geckoview.AllowOrDeny.ALLOW
-                )
+                return GeckoResult.fromValue(AllowOrDeny.ALLOW)
             }
 
             override fun onSubframeLoadRequest(
                 session: GeckoSession,
                 request: GeckoSession.NavigationDelegate.LoadRequest
-            ): org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.AllowOrDeny>? {
+            ): GeckoResult<AllowOrDeny>? {
                 val reqUrl = request.uri
                 if (callbacks.isAdBlockActive() && isAdOrTrackerUrl(reqUrl)) {
                     callbacks.onAdBlocked()
-                    return org.mozilla.geckoview.GeckoResult.fromValue(
-                        org.mozilla.geckoview.AllowOrDeny.DENY
-                    )
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
                 }
-                return org.mozilla.geckoview.GeckoResult.fromValue(
-                    org.mozilla.geckoview.AllowOrDeny.ALLOW
-                )
+                return GeckoResult.fromValue(AllowOrDeny.ALLOW)
             }
 
             override fun onLoadError(
                 session: GeckoSession,
                 uri: String?,
                 error: WebRequestError
-            ): org.mozilla.geckoview.GeckoResult<String>? {
+            ): GeckoResult<String>? {
                 callbacks.onProgressChanged(tabId, 100)
                 return null
             }
@@ -293,7 +287,7 @@ class WebViewPool(context: Context) {
 
             override fun onExternalResponse(
                 session: GeckoSession,
-                response: org.mozilla.geckoview.WebResponse
+                response: WebResponse
             ) {
                 val fileName = response.filename
                     ?: Uri.parse(response.uri).lastPathSegment
@@ -319,9 +313,9 @@ class WebViewPool(context: Context) {
     fun applyDesktopModeToAll(enabled: Boolean, activeTabId: String? = null) {
         entries.values.forEach { entry ->
             entry.session.settings.userAgentMode = if (enabled) {
-                GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+                GeckoSession.Settings.USER_AGENT_MODE_DESKTOP
             } else {
-                GeckoSessionSettings.USER_AGENT_MODE_MOBILE
+                GeckoSession.Settings.USER_AGENT_MODE_MOBILE
             }
         }
         activeTabId?.let { id ->
