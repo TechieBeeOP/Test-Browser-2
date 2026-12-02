@@ -1,8 +1,8 @@
 package com.example.browser
 
-import android.webkit.JavascriptInterface
-import android.webkit.WebView
+import android.net.Uri
 import com.example.data.local.ExtensionEntity
+import org.mozilla.geckoview.GeckoSession
 
 data class DetectedMediaStream(
     val id: String,
@@ -65,9 +65,6 @@ object ExtensionBridge {
                     return new Promise(function(resolve) {
                         var method = (args && args.method) ? args.method : '';
                         if (method === 'eth_requestAccounts' || method === 'eth_accounts') {
-                            if (window.$JS_BRIDGE_NAME) {
-                                window.$JS_BRIDGE_NAME.onDappConnectRequest(window.location.hostname || 'dApp');
-                            }
                             resolve(['$walletAddress']);
                         } else if (method === 'eth_chainId') {
                             resolve('$chainHex');
@@ -123,8 +120,8 @@ object ExtensionBridge {
                 });
             }
             var unique = Array.from(new Set(ordered)).slice(0, 8);
-            if (window.$JS_BRIDGE_NAME && unique.length > 0) {
-                window.$JS_BRIDGE_NAME.onDomMediaFound(JSON.stringify(unique), document.title || 'Page Media');
+            if (unique.length > 0) {
+                window.__beeSurfDetectedMedia = unique;
             }
         })();
     """
@@ -137,8 +134,16 @@ object ExtensionBridge {
         else -> "0x1"
     }
 
-    fun applyExtensionsToWebView(
-        webView: WebView,
+    fun evaluateJs(session: GeckoSession, script: String) {
+        if (script.isBlank()) return
+        runCatching {
+            val encoded = Uri.encode(script)
+            session.loadUri("javascript:$encoded")
+        }
+    }
+
+    fun applyExtensionsToSession(
+        session: GeckoSession,
         extensions: List<ExtensionEntity>,
         walletAddress: String,
         activeNetwork: String = "Ethereum Mainnet",
@@ -146,17 +151,17 @@ object ExtensionBridge {
         darkReaderContrast: Float = 0.94f
     ) {
         val darkReaderActive = extensions.any { it.id == "ext_dark_reader" && it.isInstalled && it.isEnabled }
-        webView.evaluateJavascript(
+        evaluateJs(
+            session,
             if (darkReaderActive) buildDarkReaderInjectJs(darkReaderBrightness, darkReaderContrast)
-            else DARK_READER_REMOVE_JS,
-            null
+            else DARK_READER_REMOVE_JS
         )
 
         val metamaskActive = extensions.any { it.id == "ext_metamask" && it.isInstalled && it.isEnabled }
         if (metamaskActive) {
-            webView.evaluateJavascript(
-                buildMetaMaskBridgeJs(walletAddress, chainNameToHex(activeNetwork)),
-                null
+            evaluateJs(
+                session,
+                buildMetaMaskBridgeJs(walletAddress, chainNameToHex(activeNetwork))
             )
         }
 
@@ -164,18 +169,18 @@ object ExtensionBridge {
             .filter { it.isInstalled && it.isEnabled && it.customScript.isNotBlank() }
             .forEach { ext ->
                 val wrapped = "(function(){ try { ${ext.customScript} } catch(e) {} })();"
-                webView.evaluateJavascript(wrapped, null)
+                evaluateJs(session, wrapped)
             }
     }
 
-    fun runExtensionScriptNow(webView: WebView, script: String) {
+    fun runExtensionScriptNow(session: GeckoSession, script: String) {
         if (script.isBlank()) return
         val wrapped = "(function(){ try { $script } catch(e) {} })();"
-        webView.evaluateJavascript(wrapped, null)
+        evaluateJs(session, wrapped)
     }
 
-    fun scanDomForMedia(webView: WebView) {
-        webView.evaluateJavascript(VIDEO_DOM_SCAN_JS, null)
+    fun scanDomForMedia(session: GeckoSession) {
+        evaluateJs(session, VIDEO_DOM_SCAN_JS)
     }
 
     fun detectMediaFormatFromUrl(url: String): Pair<String, String>? {
@@ -197,14 +202,12 @@ class BeeSurfJsBridge(
     private val onDappConnect: (String) -> Unit,
     private val onDomMedia: (List<String>, String) -> Unit
 ) {
-    @JavascriptInterface
     fun onDappConnectRequest(host: String) {
         if (host.isNotBlank()) {
             onDappConnect(host)
         }
     }
 
-    @JavascriptInterface
     fun onDomMediaFound(urlsJson: String, pageTitle: String) {
         runCatching {
             val arr = org.json.JSONArray(urlsJson)
