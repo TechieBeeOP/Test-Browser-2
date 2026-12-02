@@ -11,6 +11,7 @@ import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.WebRequestError
 import org.mozilla.geckoview.WebResponse
@@ -138,7 +139,7 @@ class WebViewPool(context: Context) {
         }
 
         val runtime = getOrCreateRuntime(appContext)
-        val settings = GeckoSession.Settings.Builder()
+        val settings = GeckoSessionSettings.Builder()
             .usePrivateMode(isIncognito)
             .build()
         val session = GeckoSession(settings)
@@ -289,12 +290,11 @@ class WebViewPool(context: Context) {
                 session: GeckoSession,
                 response: WebResponse
             ) {
-                val fileName = response.filename
-                    ?: Uri.parse(response.uri).lastPathSegment
+                val fileName = Uri.parse(response.uri).lastPathSegment
                 callbacks.onDownloadRequested(
                     response.uri,
                     fileName,
-                    response.contentType
+                    null
                 )
             }
         }
@@ -313,9 +313,9 @@ class WebViewPool(context: Context) {
     fun applyDesktopModeToAll(enabled: Boolean, activeTabId: String? = null) {
         entries.values.forEach { entry ->
             entry.session.settings.userAgentMode = if (enabled) {
-                GeckoSession.Settings.USER_AGENT_MODE_DESKTOP
+                GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
             } else {
-                GeckoSession.Settings.USER_AGENT_MODE_MOBILE
+                GeckoSessionSettings.USER_AGENT_MODE_MOBILE
             }
         }
         activeTabId?.let { id ->
@@ -345,9 +345,6 @@ class WebViewPool(context: Context) {
         entries.remove(tabId)?.let { entry ->
             runCatching { entry.view.releaseSession() }
             runCatching { entry.session.close() }
-        }
-        if (isIncognito) {
-            runCatching { getOrCreateRuntime(appContext).purgeHistory() }
         }
     }
 
