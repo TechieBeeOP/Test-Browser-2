@@ -221,16 +221,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun webViewCallbacks(): WebViewCallbacks = WebViewCallbacks(
         onUrlChanged = { tabId, url, isSecure ->
+            val safeUrl = url.orEmpty()
             _tabs.update { list ->
                 list.map {
-                    if (it.id == tabId) it.copy(url = url, isSecure = isSecure) else it
+                    if (it.id == tabId) it.copy(url = safeUrl, isSecure = isSecure) else it
                 }
             }
             persistNormalTab(tabId)
         },
         onTitleChanged = { tabId, title ->
+            val safeTitle = title.orEmpty()
             _tabs.update { list ->
-                list.map { if (it.id == tabId) it.copy(title = title) else it }
+                list.map { if (it.id == tabId) it.copy(title = safeTitle) else it }
             }
             persistNormalTab(tabId)
         },
@@ -251,9 +253,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
         },
         onPageFinished = { tabId, url, title, _ ->
+            val safeUrl = url.orEmpty()
+            val safeTitle = title.orEmpty()
             val currentTab = _tabs.value.firstOrNull { it.id == tabId }
-            if (currentTab != null && !currentTab.isIncognito && url.startsWith("http")) {
-                recordHistory(title.orEmpty(), url)
+            if (currentTab != null && !currentTab.isIncognito && safeUrl.startsWith("http")) {
+                recordHistory(safeTitle, safeUrl)
             }
             reapplyExtensionsToTab(tabId)
             webViewPool.captureThumbnail(tabId)
@@ -269,12 +273,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
         },
         onDownloadRequested = { url, fileName, mimeType ->
-            downloadEngine.enqueue(url, fileName, mimeType)
-            showMessage("Downloading ${fileName ?: "file"}...")
+            val safeUrl = url.orEmpty()
+            if (safeUrl.isNotBlank()) {
+                downloadEngine.enqueue(safeUrl, fileName, mimeType)
+                showMessage("Downloading ${fileName ?: "file"}...")
+            }
         },
         onDappConnectRequested = { host ->
-            if (host !in _connectedDapps.value) {
-                _pendingDappRequest.value = host
+            val safeHost = host.orEmpty()
+            if (safeHost.isNotBlank() && safeHost !in _connectedDapps.value) {
+                _pendingDappRequest.value = safeHost
             }
         },
         onChromeWebStoreDetected = { listing ->
