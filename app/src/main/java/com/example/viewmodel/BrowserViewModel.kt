@@ -253,7 +253,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         onPageFinished = { tabId, url, title, _ ->
             val currentTab = _tabs.value.firstOrNull { it.id == tabId }
             if (currentTab != null && !currentTab.isIncognito && url.startsWith("http")) {
-                recordHistory(title, url)
+                recordHistory(title.orEmpty(), url)
             }
             reapplyExtensionsToTab(tabId)
             webViewPool.captureThumbnail(tabId)
