@@ -106,7 +106,7 @@ import com.example.viewmodel.ToolOverlay
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
-import java.net.URLEncoder
+import java.io.File
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
 
@@ -168,24 +168,45 @@ private fun GeckoExtensionPopupCard(
     val runtime = remember(context) { WebViewPool.getOrCreateRuntime(context) }
     val popupSession = remember(extension.id) { GeckoSession() }
 
-    DisposableEffect(extension.id) {
+    DisposableEffect(extension.id, extension.popupHtml) {
         popupSession.open(runtime)
         val htmlPayload = extension.popupHtml.ifBlank {
             """
             <!DOCTYPE html>
             <html>
-            <body style="background:#0B1020;color:#F8FAFC;font-family:sans-serif;padding:16px;">
-              <h3>${extension.name}</h3>
-              <p>${extension.description}</p>
+            <head>
+              <meta name="viewport" content="width=device-width, initial-scale=1.0">
+              <style>
+                html, body { margin:0; padding:14px; background:#0B1020; color:#F8FAFC; font-family:sans-serif; }
+                .box { background:#131C31; border:1px solid rgba(255,255,255,0.14); border-radius:14px; padding:14px; }
+                h3 { margin:0 0 6px 0; font-size:16px; }
+                p { margin:0; font-size:13px; color:#CBD5E1; line-height:1.45; }
+              </style>
+            </head>
+            <body>
+              <div class="box">
+                <h3>${extension.name}</h3>
+                <p>${extension.description}</p>
+              </div>
             </body>
             </html>
             """.trimIndent()
         }
-        val dataUri = "data:text/html;charset=utf-8," + URLEncoder.encode(htmlPayload, "UTF-8")
-        popupSession.loadUri(dataUri)
+
+        val popupFile = runCatching {
+            val dir = File(context.cacheDir, "extension_popups").apply { mkdirs() }
+            File(dir, "popup_${extension.id.hashCode()}.html").apply {
+                writeText(htmlPayload, Charsets.UTF_8)
+            }
+        }.getOrNull()
+
+        if (popupFile != null) {
+            popupSession.loadUri(Uri.fromFile(popupFile).toString())
+        }
 
         onDispose {
             runCatching { popupSession.close() }
+            runCatching { popupFile?.delete() }
         }
     }
 
@@ -287,6 +308,7 @@ private fun GeckoExtensionPopupCard(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
+                            setBackgroundColor(AndroidColor.parseColor("#FF0B1020"))
                             setSession(popupSession)
                         }
                     },
